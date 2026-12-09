@@ -1,0 +1,335 @@
+/* ============================================================
+   AI 美颜实验室 · 页面级样式（复用 styles.css 的设计变量）
+   ============================================================ */
+
+/* ---------- HERO ---------- */
+.bt-hero { grid-template-columns: 1.08fr 0.92fr; }
+
+.pipe-card {
+  padding: 30px;
+  border-radius: 22px;
+  background:
+    radial-gradient(420px 240px at 85% 0%, rgba(244, 114, 182, 0.16), transparent 70%),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.015));
+}
+
+.pipe-list { display: grid; gap: 4px; margin-top: 20px; }
+
+.pipe-list li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 0;
+  border-bottom: 1px dashed rgba(255, 255, 255, 0.06);
+}
+
+.pipe-list li:last-child { border-bottom: 0; }
+
+.pipe-no {
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--pink);
+  opacity: 0.85;
+}
+
+.pipe-list strong { display: block; font-size: 0.9rem; font-weight: 600; }
+
+.pipe-list small { display: block; font-size: 0.72rem; color: var(--faint); }
+
+.pipe-card hr { border: 0; border-top: 1px solid var(--line); margin: 14px 0 16px; }
+
+.pipe-note { font-size: 0.76rem; color: var(--muted); line-height: 1.65; }
+
+/* ---------- 流水线卡片 ---------- */
+.steps-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 16px;
+}
+
+.step-item {
+  padding: 22px 20px;
+  transition: border-color 0.25s ease, transform 0.25s ease;
+}
+
+.step-item:hover { transform: translateY(-3px); border-color: rgba(244, 114, 182, 0.35); }
+
+.step-no {
+  font-family: var(--mono);
+  font-size: 0.66rem;
+  color: var(--faint);
+}
+
+.step-item h3 { font-size: 1rem; margin: 8px 0 8px; }
+
+.step-item p { font-size: 0.8rem; color: var(--muted); }
+
+.tag {
+  display: inline-block;
+  margin-top: 14px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-family: var(--mono);
+  font-size: 0.64rem;
+  border: 1px solid var(--line);
+  color: var(--muted);
+}
+
+.tag.ok { color: var(--green); border-color: rgba(52, 211, 153, 0.35); background: rgba(52, 211, 153, 0.07); }
+.tag.next { color: var(--amber); border-color: rgba(251, 191, 36, 0.35); background: rgba(251, 191, 36, 0.07); }
+.tag.part { color: var(--cyan); border-color: rgba(34, 211, 238, 0.35); background: rgba(34, 211, 238, 0.07); }
+
+/* ---------- 滑块控件 ---------- */
+input[type="range"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  margin: 12px 0 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(124, 92, 255, 0.9), rgba(34, 211, 238, 0.75));
+  outline: none;
+}
+
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  box-shadow: 0 0 0 4px rgba(124, 92, 255, 0.22), 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+input[type="range"]::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border: 0;
+  border-radius: 50%;
+  background: #fff;
+  cursor: pointer;
+  box-shadow: 0 0 0 4px rgba(124, 92, 255, 0.22), 0 4px 12px rgba(0, 0, 0, 0.55);
+}
+
+.ctrl-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.82rem;
+  color: #cfd4e2;
+}
+
+.ctrl-head output {
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  color: var(--cyan);
+}
+
+.ctrl-hint { margin-top: 8px; font-size: 0.72rem; color: var(--faint); line-height: 1.6; }
+
+/* ---------- 磨皮对比 ---------- */
+.compare-card { padding: 28px; }
+
+.compare-controls {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 28px;
+  margin-bottom: 26px;
+}
+
+.compare-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.canvas-cell { margin: 0; }
+
+.canvas-box {
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #0b0d13;
+  overflow: hidden;
+  line-height: 0;
+}
+
+.canvas-box canvas { display: block; width: 100%; height: auto; }
+
+.canvas-cell figcaption {
+  margin-top: 10px;
+  font-size: 0.72rem;
+  color: var(--faint);
+  text-align: center;
+}
+
+.metrics { display: grid; gap: 10px; margin-top: 24px; }
+
+.metric {
+  display: grid;
+  grid-template-columns: 56px 1fr 52px;
+  align-items: center;
+  gap: 12px;
+}
+
+.metric-label { font-size: 0.74rem; color: var(--muted); }
+
+.metric-track {
+  height: 6px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.06);
+  overflow: hidden;
+}
+
+.metric-track i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 3px;
+  background: linear-gradient(90deg, var(--violet), #5b8cff);
+  transition: width 0.45s ease;
+}
+
+.metric-track i.gauss { background: linear-gradient(90deg, #64748b, #94a3b8); }
+.metric-track i.bil { background: linear-gradient(90deg, var(--pink), var(--cyan)); }
+
+.metric-value {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: #cfd4e2;
+  text-align: right;
+}
+
+.metrics-note { margin-top: 6px; font-size: 0.72rem; color: var(--faint); line-height: 1.6; }
+
+/* ---------- 代码 ---------- */
+.code-card { margin-top: 20px; padding: 26px 28px; }
+
+.code {
+  margin: 14px 0 0;
+  padding: 18px 20px;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.35);
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  line-height: 1.85;
+  color: #c7cddd;
+  overflow-x: auto;
+}
+
+.code code { font-family: inherit; }
+
+.code-note { margin-top: 14px; font-size: 0.74rem; color: var(--faint); line-height: 1.7; }
+
+/* ---------- 自拍实验室 ---------- */
+.lab-card {
+  display: grid;
+  grid-template-columns: 1.02fr 0.98fr;
+  gap: 32px;
+  align-items: start;
+  padding: 28px;
+}
+
+.lab-canvas-box { max-width: 420px; margin: 0 auto; }
+
+.lab-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 420px;
+  margin: 10px auto 0;
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--faint);
+}
+
+.lab-controls { display: grid; gap: 22px; }
+
+.mask-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.78rem;
+  color: var(--muted);
+  cursor: pointer;
+  user-select: none;
+}
+
+.mask-toggle input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--violet);
+  cursor: pointer;
+}
+
+.lab-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+.lab-actions .btn { padding: 9px 18px; font-size: 0.82rem; }
+
+.btn-file { cursor: pointer; }
+
+.lab-privacy { margin-top: -6px; }
+
+/* ---------- 数学 ---------- */
+.math-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.math-card h3 { font-size: 1rem; margin-bottom: 4px; }
+
+.math-card p { margin-top: 14px; font-size: 0.8rem; color: var(--muted); }
+
+/* ---------- 计划 ---------- */
+.plan-card { margin-top: 24px; }
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.plan-head h3 { font-size: 1.05rem; }
+
+.plan-version {
+  font-family: var(--mono);
+  font-size: 0.7rem;
+  color: var(--cyan);
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(34, 211, 238, 0.35);
+  background: rgba(34, 211, 238, 0.08);
+}
+
+.plan-list { display: grid; gap: 10px; margin-top: 18px; }
+
+.plan-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.plan-list .tag { margin-top: 1px; flex: none; }
+
+.plan-note { margin-top: 18px; font-size: 0.72rem; color: var(--faint); line-height: 1.7; }
+
+/* ---------- 响应式 ---------- */
+@media (max-width: 980px) {
+  .compare-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lab-card { grid-template-columns: 1fr; }
+  .math-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 760px) {
+  .compare-controls { grid-template-columns: 1fr; gap: 18px; }
+  .compare-grid { grid-template-columns: 1fr; }
+  .compare-card, .lab-card { padding: 20px; }
+  .metric { grid-template-columns: 44px 1fr 46px; }
+}

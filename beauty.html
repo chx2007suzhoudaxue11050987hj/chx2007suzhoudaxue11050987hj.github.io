@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>常欢笑 · AI 美颜实验室</title>
+  <meta name="description" content="作业 03：拆解 AI 美颜的流水线，用原生 Canvas 实现保边磨皮、肤色掩膜、美白与瘦脸，并可调参数实时观察。">
+  <meta name="theme-color" content="#07080c">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="beauty.css">
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="nav">
+    <div class="nav-inner">
+      <a class="logo" href="index.html">
+        <span class="logo-mark">常</span>
+        <span class="logo-text">常欢笑</span>
+      </a>
+      <nav class="nav-links" id="navLinks">
+        <a href="index.html">首页</a>
+        <a href="#pipeline">流水线</a>
+        <a href="#smooth">磨皮对比</a>
+        <a href="#lab">自拍实验室</a>
+        <a href="#math">算法拆解</a>
+        <a href="#learn">阶段小结</a>
+        <a href="index.html#contact" class="nav-cta">联系我</a>
+      </nav>
+      <button class="nav-toggle" id="navToggle" aria-label="打开菜单" aria-expanded="false">
+        <span></span><span></span><span></span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============ HERO ============ -->
+    <section class="hero bt-hero">
+      <div class="hero-copy">
+        <p class="kicker">// 作业 03 · AI 美颜 · 图像处理</p>
+        <h1>把美颜<br><span class="grad">拆成可以计算的步骤</span></h1>
+        <p class="lead">
+          第一期我不满足于“套个滤镜看效果”。这一页把磨皮、美白、瘦脸背后的算子写成可调参数的实验：
+          拖动一个 σ，就能看到它究竟改动了哪些像素、又保住了哪些边缘。
+        </p>
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="#lab">进入自拍实验室</a>
+          <a class="btn btn-ghost" href="#smooth">先看磨皮对比</a>
+        </div>
+        <div class="hero-stats">
+          <div class="stat"><strong>V1</strong><span>第一期 · 隔周迭代</span></div>
+          <div class="stat"><strong>4</strong><span>个处理环节</span></div>
+          <div class="stat"><strong>0</strong><span>个外部依赖</span></div>
+        </div>
+      </div>
+
+      <aside class="card pipe-card">
+        <p class="mini-label">BEAUTY PIPELINE</p>
+        <ol class="pipe-list">
+          <li>
+            <span class="pipe-no">01</span>
+            <div><strong>采集与预处理</strong><small>缩放 · 色彩空间 · 轻降噪</small></div>
+          </li>
+          <li>
+            <span class="pipe-no">02</span>
+            <div><strong>人脸检测</strong><small>Haar · MTCNN · RetinaFace</small></div>
+          </li>
+          <li>
+            <span class="pipe-no">03</span>
+            <div><strong>关键点与分割</strong><small>68 点 · 人脸解析</small></div>
+          </li>
+          <li>
+            <span class="pipe-no">04</span>
+            <div><strong>分区域处理</strong><small>磨皮 · 美白 · 形变 · 上妆</small></div>
+          </li>
+          <li>
+            <span class="pipe-no">05</span>
+            <div><strong>合成与输出</strong><small>羽化 · 色调统一</small></div>
+          </li>
+        </ol>
+        <hr>
+        <p class="pipe-note">
+          本页实现了第 1、4 步的可交互版本；第 2、3 步这一期先用肤色掩膜近似，
+          下一期补上关键点检测。
+        </p>
+      </aside>
+    </section>
+
+    <!-- ============ 流水线 ============ -->
+    <section id="pipeline" class="section">
+      <div class="section-head reveal">
+        <p class="kicker">01 / PIPELINE</p>
+        <h2>一次美颜要经过什么</h2>
+        <p class="sub">拆开任何一个美颜 App，基本都逃不出这五步。每一步都有经典算法，也有各自的坑。</p>
+      </div>
+
+      <div class="steps-grid">
+        <article class="card step-item reveal">
+          <span class="step-no">01</span>
+          <h3>检测</h3>
+          <p>先在画面里找到脸。Haar 特征快但怕遮挡，MTCNN、RetinaFace 更稳，代价是算力。</p>
+          <span class="tag ok">本页：肤色近似</span>
+        </article>
+        <article class="card step-item reveal">
+          <span class="step-no">02</span>
+          <h3>关键点</h3>
+          <p>定位眼睛、鼻尖、嘴角、下颌线。瘦脸和大眼之所以能只动脸，靠的就是这些坐标。</p>
+          <span class="tag next">下一版</span>
+        </article>
+        <article class="card step-item reveal">
+          <span class="step-no">03</span>
+          <h3>磨皮</h3>
+          <p>去掉痘印和噪点，同时保住睫毛、发丝和嘴唇边缘。核心是保边滤波，而不是简单模糊。</p>
+          <span class="tag ok">本页：双边滤波</span>
+        </article>
+        <article class="card step-item reveal">
+          <span class="step-no">04</span>
+          <h3>美白调色</h3>
+          <p>在肤色区域内提亮、压黄、统一色温。只在掩膜里做，才不会被骂“把眼睛也磨没了”。</p>
+          <span class="tag ok">本页：YCbCr 掩膜</span>
+        </article>
+        <article class="card step-item reveal">
+          <span class="step-no">05</span>
+          <h3>形变合成</h3>
+          <p>按关键点做局部坐标变换。脸型改变最容易翻车：一旦范围没控制好，背景会跟着一起歪。</p>
+          <span class="tag part">本页：径向近似</span>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ 磨皮对比 ============ -->
+    <section id="smooth" class="section">
+      <div class="section-head reveal">
+        <p class="kicker">02 / EDGE-PRESERVING FILTER</p>
+        <h2>实验一：为什么磨皮不用高斯模糊</h2>
+        <p class="sub">
+          同一张测试皮肤图，分别过一遍高斯模糊和双边滤波。拖动参数，看噪点、色斑和那条模拟发丝的边缘，
+          谁被抹平、谁被留下。
+        </p>
+      </div>
+
+      <div class="card compare-card reveal">
+        <div class="compare-controls">
+          <div class="ctrl">
+            <div class="ctrl-head"><span>空间半径 r</span><output id="cmpRadiusOut">3</output></div>
+            <input id="cmpRadius" type="range" min="1" max="5" step="1" value="3" aria-label="空间半径">
+            <p class="ctrl-hint">r 越大，参与平均的邻域越广，速度也越慢。</p>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><span>值域敏感度 σr</span><output id="cmpSigmaOut">26</output></div>
+            <input id="cmpSigma" type="range" min="8" max="60" step="1" value="26" aria-label="值域敏感度">
+            <p class="ctrl-hint">σr 越小，只允许颜色相近的像素互相平均，边缘越容易被保住。</p>
+          </div>
+        </div>
+
+        <div class="compare-grid">
+          <figure class="canvas-cell">
+            <div class="canvas-box"><canvas id="cmpOrig" width="360" height="360"></canvas></div>
+            <figcaption>原图 · 噪点 + 色斑 + 发丝边缘</figcaption>
+          </figure>
+          <figure class="canvas-cell">
+            <div class="canvas-box"><canvas id="cmpGauss" width="360" height="360"></canvas></div>
+            <figcaption>高斯模糊 · 噪点没了，边缘也糊了</figcaption>
+          </figure>
+          <figure class="canvas-cell">
+            <div class="canvas-box"><canvas id="cmpBil" width="360" height="360"></canvas></div>
+            <figcaption>双边滤波 · 皮肤变平，边缘仍在</figcaption>
+          </figure>
+        </div>
+
+        <div class="metrics" id="cmpMetrics">
+          <div class="metric">
+            <span class="metric-label">原图</span>
+            <div class="metric-track"><i id="barOrig"></i></div>
+            <span class="metric-value" id="valOrig">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">高斯</span>
+            <div class="metric-track"><i id="barGauss" class="gauss"></i></div>
+            <span class="metric-value" id="valGauss">—</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label">双边</span>
+            <div class="metric-track"><i id="barBil" class="bil"></i></div>
+            <span class="metric-value" id="valBil">—</span>
+          </div>
+          <p class="metrics-note">
+            指标：全图平均灰度梯度（越大表示保留的细节与边缘越多）。同样的平滑量下，
+            双边滤波的梯度明显高于高斯模糊。
+          </p>
+        </div>
+      </div>
+
+      <div class="code-card reveal">
+        <p class="mini-label">BILATERAL FILTER · 可分离近似</p>
+        <pre class="code"><code>// 空间权重 × 值域权重，两者相乘才是双边
+const ws = kernel[t] * Math.exp(-(dL * dL) / (2 * sigmaR * sigmaR));
+// 颜色差 dL 越大，权重越小 → 跨边缘的像素几乎不参与平均
+sumR += src[i] * ws;   weight += ws;</code></pre>
+        <p class="code-note">
+          完整实现是二维窗口；为了在浏览器里跑得动，这里拆成横向、纵向两遍一维滤波，
+          属于工程上常见的近似，边缘保留效果略弱于标准双边。
+        </p>
+      </div>
+    </section>
+
+    <!-- ============ 自拍实验室 ============ -->
+    <section id="lab" class="section">
+      <div class="section-head reveal">
+        <p class="kicker">03 / SELFIE LAB</p>
+        <h2>实验二：给一张脸做实时美颜</h2>
+        <p class="sub">
+          默认是一张程序绘制的测试人像，也可以换成你自己的照片。所有计算都在本机浏览器里完成，
+          照片不会上传到任何服务器。
+        </p>
+      </div>
+
+      <div class="card lab-card reveal">
+        <div class="lab-stage">
+          <div class="canvas-box lab-canvas-box">
+            <canvas id="labCanvas" width="520" height="620" role="img" aria-label="美颜处理结果"></canvas>
+          </div>
+          <div class="lab-meta">
+            <span id="labInfo">520 × 620</span>
+            <span id="labTime">— ms</span>
+          </div>
+        </div>
+
+        <div class="lab-controls">
+          <div class="ctrl">
+            <div class="ctrl-head"><span>磨皮</span><output id="smoothOut">40</output></div>
+            <input id="smooth" type="range" min="0" max="100" step="1" value="40" aria-label="磨皮强度">
+            <p class="ctrl-hint">双边滤波半径随强度增大；边缘不会被一起抹掉。</p>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><span>美白</span><output id="whitenOut">25</output></div>
+            <input id="whiten" type="range" min="0" max="100" step="1" value="25" aria-label="美白强度">
+            <p class="ctrl-hint">只在肤色掩膜内提亮，头发和眼眶保持原样。</p>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><span>瘦脸</span><output id="slimOut">0</output></div>
+            <input id="slim" type="range" min="0" max="100" step="1" value="0" aria-label="瘦脸强度">
+            <p class="ctrl-hint">以掩膜中心做径向反变换。这一期没有关键点，调到很大时背景会轻微变形。</p>
+          </div>
+
+          <label class="mask-toggle">
+            <input type="checkbox" id="maskToggle">
+            <span>显示肤色掩膜</span>
+          </label>
+
+          <div class="lab-actions">
+            <label class="btn btn-ghost btn-file">
+              上传照片
+              <input type="file" id="photoInput" accept="image/*" hidden>
+            </label>
+            <button class="btn btn-ghost" id="labReset" type="button">恢复测试人像</button>
+          </div>
+          <p class="ctrl-hint lab-privacy">支持 JPG / PNG；建议正脸、光线均匀。处理在本机完成，刷新即清除。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ 算法拆解 ============ -->
+    <section id="math" class="section">
+      <div class="section-head reveal">
+        <p class="kicker">04 / UNDER THE HOOD</p>
+        <h2>四个算子的数学形式</h2>
+        <p class="sub">页面上每个滑块背后其实只有这几行公式。看懂它们，调参就不再是碰运气。</p>
+      </div>
+
+      <div class="math-grid">
+        <article class="card math-card reveal">
+          <h3>① 双边滤波</h3>
+          <pre class="code"><code>w = exp(-‖p-q‖² / 2σs²)
+  × exp(-|I(p)-I(q)|² / 2σr²)
+I'(p) = Σ w·I(q) / Σ w</code></pre>
+          <p>距离决定“看不看”，颜色差决定“信不信”。跨过睫毛边缘的像素颜色差大，权重趋近 0。</p>
+        </article>
+
+        <article class="card math-card reveal">
+          <h3>② 肤色掩膜</h3>
+          <pre class="code"><code>Cb = 128 - 0.169R - 0.331G + 0.5B
+Cr = 128 + 0.5R - 0.419G - 0.081B
+
+skin = Cb ∈ [77, 127] ∧ Cr ∈ [133, 173]
+M = boxBlur(skin, 7)</code></pre>
+          <p>YCbCr 把亮度与色度分开，肤色在色度平面上聚成一团。模糊掩膜是为了让边界过渡自然。</p>
+        </article>
+
+        <article class="card math-card reveal">
+          <h3>③ 掩膜美白</h3>
+          <pre class="code"><code>I' = I + (T - I) · α · M(p)
+
+T = (255, 246, 242)   // 暖白目标色
+α = 0.45 · strength</code></pre>
+          <p>不是全局加亮度，而是朝目标色插值。乘上掩膜 M，眼睛、眉毛、头发就不会被一起漂白。</p>
+        </article>
+
+        <article class="card math-card reveal">
+          <h3>④ 瘦脸反变换</h3>
+          <pre class="code"><code>d = ‖p - c‖ / R
+k = 0.45 · strength
+p_src = c + (p - c) · (1 + k(1-d)²)</code></pre>
+          <p>对目标像素反向找源像素：越靠边缘采样越靠外，脸看起来就越窄。范围外保持不动。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ============ 阶段小结 ============ -->
+    <section id="learn" class="section">
+      <div class="section-head reveal">
+        <p class="kicker">05 / NOTES</p>
+        <h2>第一期的三点收获</h2>
+        <p class="sub">这些结论不是看视频得来的，是在这个页面上把参数调坏、再调回来得到的。</p>
+      </div>
+
+      <div class="insights">
+        <article class="insight reveal">
+          <span class="num">01</span>
+          <h3>磨皮的本质是“选择性模糊”</h3>
+          <p>单纯高斯会把睫毛和发丝一起糊掉。双边滤波多了一个颜色差权重，才做到只抹皮肤、不碰边缘——这也是所有美颜算法的第一课。</p>
+        </article>
+        <article class="insight reveal">
+          <span class="num">02</span>
+          <h3>肤色是一个便宜但脆弱的先验</h3>
+          <p>YCbCr 阈值几行代码就能拿到不错的掩膜，但遇到偏黄灯光、强滤镜或深色皮肤就容易漏检。真正的产品还得靠人脸解析模型。</p>
+        </article>
+        <article class="insight reveal">
+          <span class="num">03</span>
+          <h3>调色安全，形变危险</h3>
+          <p>美白做错了顶多颜色怪，瘦脸做错了整个人会变形。没有关键点时，形变范围只能靠掩膜近似，这是我下一期最想补的部分。</p>
+        </article>
+      </div>
+
+      <div class="card plan-card reveal">
+        <div class="plan-head">
+          <h3>下一期计划</h3>
+          <span class="plan-version">V2 · 下周四更新</span>
+        </div>
+        <ul class="plan-list">
+          <li><span class="tag next">计划</span>接入人脸关键点检测，用五官坐标替代掩膜近似</li>
+          <li><span class="tag next">计划</span>瘦脸、大眼按分区做局部形变，避免背景跟着歪</li>
+          <li><span class="tag next">计划</span>磨皮增加高频层回贴，处理完仍保留皮肤质感</li>
+          <li><span class="tag next">计划</span>加前后对比滑块与图片导出，方便放进报告</li>
+        </ul>
+        <p class="plan-note">
+          参考方向：双边滤波（Tomasi &amp; Manduchi, 1998）、YCbCr 肤色检测、
+          人脸关键点（68-point landmarks）、生成式妆容迁移（GAN / BeautyGAN）。
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="footer-inner">
+      <span>© <span id="year">2026</span> 常欢笑 · 作业 03 · AI 美颜</span>
+      <span class="footer-mono">HTML / CSS / JS · Canvas 手写滤波</span>
+    </div>
+  </footer>
+
+  <script src="beauty.js" defer></script>
+</body>
+</html>
