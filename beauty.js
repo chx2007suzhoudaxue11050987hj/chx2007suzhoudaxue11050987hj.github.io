@@ -1,6 +1,7 @@
 /* ============================================================
-   AI 美颜实验室 · 作业 03（第一期）
-   原生 Canvas 实现：高斯模糊 / 双边滤波 / 肤色掩膜 / 美白 / 径向形变
+   AI 美颜实验室 · 作业 03（第二期 V2）
+   原生 Canvas：高斯 / 双边滤波 / 肤色掩膜 / 关键点可视化 /
+                分区形变（瘦脸·大眼）/ 高频回贴 / 前后对比导出
    ============================================================ */
 (() => {
   "use strict";
@@ -13,7 +14,6 @@
      基础图像算法
      ============================================================ */
 
-  /* 一维高斯核（用于可分离滤波） */
   function gaussKernel(r) {
     const sigma = Math.max(0.6, r / 1.6);
     const k = [];
@@ -26,7 +26,6 @@
     return k.map(v => v / sum);
   }
 
-  /* 可分离高斯模糊：先横后纵 */
   function gaussianBlur(src, w, h, r) {
     const k = gaussKernel(r);
     const n = k.length;
@@ -65,14 +64,12 @@
     return out;
   }
 
-  /* 双边滤波（可分离近似）：空间权重 × 值域权重 */
   function bilateral(src, w, h, r, sigmaR) {
     const k = gaussKernel(r);
     const n = k.length;
     const tmp = new Float32Array(w * h * 3);
     const out = new Uint8ClampedArray(w * h * 4);
 
-    /* 值域权重查表，避免在百万级循环里反复调用 exp */
     const lut = new Float32Array(256);
     const inv = 1 / (2 * sigmaR * sigmaR);
     for (let d = 0; d < 256; d++) lut[d] = Math.exp(-d * d * inv);
@@ -125,7 +122,6 @@
     return out;
   }
 
-  /* 全图平均灰度梯度：衡量细节 / 边缘保留程度 */
   function meanGradient(data, w, h) {
     let sum = 0, count = 0;
     for (let y = 0; y < h; y += 2) {
@@ -139,8 +135,25 @@
     return count ? sum / count : 0;
   }
 
+  /* 双线性采样 */
+  function sampleBilinear(src, w, h, sx, sy) {
+    const x0 = Math.floor(sx), y0 = Math.floor(sy);
+    const fx = sx - x0, fy = sy - y0;
+    const xa = clamp(x0, 0, w - 1), xb = clamp(x0 + 1, 0, w - 1);
+    const ya = clamp(y0, 0, h - 1), yb = clamp(y0 + 1, 0, h - 1);
+    const i00 = (ya * w + xa) * 4, i10 = (ya * w + xb) * 4;
+    const i01 = (yb * w + xa) * 4, i11 = (yb * w + xb) * 4;
+    const out = [0, 0, 0];
+    for (let c = 0; c < 3; c++) {
+      const top = src[i00 + c] * (1 - fx) + src[i10 + c] * fx;
+      const bot = src[i01 + c] * (1 - fx) + src[i11 + c] * fx;
+      out[c] = top * (1 - fy) + bot * fy;
+    }
+    return out;
+  }
+
   /* ============================================================
-     实验一：合成皮肤测试图 + 两种滤波对比
+     实验：合成皮肤测试图 + 两种滤波对比
      ============================================================ */
 
   const CMP = { radius: 3, sigmaR: 26 };
@@ -157,7 +170,6 @@
     x.fillStyle = g;
     x.fillRect(0, 0, size, size);
 
-    /* 低频色斑 */
     for (let i = 0; i < 24; i++) {
       const px = Math.random() * size;
       const py = Math.random() * size;
@@ -171,7 +183,6 @@
       x.fill();
     }
 
-    /* 模拟发丝：几条清晰的深色边缘，用来检验“保边” */
     x.strokeStyle = "rgba(42,25,21,0.82)";
     x.lineWidth = 3.4;
     x.beginPath();
@@ -188,7 +199,6 @@
       x.stroke();
     }
 
-    /* 痘印 */
     for (let i = 0; i < 5; i++) {
       const px = size * (0.18 + Math.random() * 0.64);
       const py = size * (0.2 + Math.random() * 0.55);
@@ -202,7 +212,6 @@
       x.fill();
     }
 
-    /* 逐像素噪点：模拟毛孔与传感器噪声 */
     const img = x.getImageData(0, 0, size, size);
     const d = img.data;
     for (let i = 0; i < d.length; i += 4) {
@@ -229,17 +238,11 @@
     const src = patch.getContext("2d").getImageData(0, 0, w, h).data;
 
     const orig = $("cmpOrig"), gaussC = $("cmpGauss"), bilC = $("cmpBil");
-    [orig, gaussC, bilC].forEach(cv => {
-      cv.width = w;
-      cv.height = h;
-    });
+    [orig, gaussC, bilC].forEach(cv => { cv.width = w; cv.height = h; });
 
-    const oCtx = orig.getContext("2d");
-    oCtx.putImageData(new ImageData(new Uint8ClampedArray(src), w, h), 0, 0);
-
+    orig.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(src), w, h), 0, 0);
     const gauss = gaussianBlur(src, w, h, CMP.radius);
     gaussC.getContext("2d").putImageData(new ImageData(gauss, w, h), 0, 0);
-
     const bil = bilateral(src, w, h, CMP.radius, CMP.sigmaR);
     bilC.getContext("2d").putImageData(new ImageData(bil, w, h), 0, 0);
 
@@ -273,7 +276,6 @@
         sum += m[y * w + clamp(x + r + 1, 0, w - 1)] - m[y * w + clamp(x - r, 0, w - 1)];
       }
     }
-
     for (let x = 0; x < w; x++) {
       let sum = 0;
       for (let y = -r; y <= r; y++) sum += tmp[clamp(y, 0, h - 1) * w + x];
@@ -329,10 +331,7 @@
         const m = mask[idx];
 
         if (m < 0.01) {
-          out[o] = src[o];
-          out[o + 1] = src[o + 1];
-          out[o + 2] = src[o + 2];
-          out[o + 3] = 255;
+          out[o] = src[o]; out[o + 1] = src[o + 1]; out[o + 2] = src[o + 2]; out[o + 3] = 255;
           continue;
         }
 
@@ -346,125 +345,105 @@
           sx = cx + (x - cx) * (1 + f);
           sy = cy + (y - cy) * (1 + f * 0.3);
         }
-
-        const x0 = Math.floor(sx), y0 = Math.floor(sy);
-        const fx = sx - x0, fy = sy - y0;
-        const xa = clamp(x0, 0, w - 1), xb = clamp(x0 + 1, 0, w - 1);
-        const ya = clamp(y0, 0, h - 1), yb = clamp(y0 + 1, 0, h - 1);
-        const i00 = (ya * w + xa) * 4, i10 = (ya * w + xb) * 4;
-        const i01 = (yb * w + xa) * 4, i11 = (yb * w + xb) * 4;
-
-        for (let c = 0; c < 3; c++) {
-          const top = src[i00 + c] * (1 - fx) + src[i10 + c] * fx;
-          const bot = src[i01 + c] * (1 - fx) + src[i11 + c] * fx;
-          const val = top * (1 - fy) + bot * fy;
-          out[o + c] = src[o + c] * (1 - m) + val * m;
-        }
+        const val = sampleBilinear(src, w, h, sx, sy);
+        for (let c = 0; c < 3; c++) out[o + c] = src[o + c] * (1 - m) + val[c] * m;
         out[o + 3] = 255;
       }
     }
     return out;
   }
 
+  /* 局部放大（大眼）：只在以眼睛关键点为中心的圆内缩放，边缘羽化 */
+  function eyeWarp(src, w, h, eyes, k) {
+    const out = new Uint8ClampedArray(src);
+    if (k <= 0 || !eyes || !eyes.length) return out;
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        let bestW = 0, sx = x, sy = y;
+        for (let e = 0; e < eyes.length; e++) {
+          const eye = eyes[e];
+          const dx = x - eye.cx, dy = y - eye.cy;
+          const dist = Math.sqrt(dx * dx + dy * dy);
+          const R = eye.r;
+          if (dist >= R) continue;
+          const dn = dist / R;
+          const wgt = 0.5 * (1 + Math.cos(Math.PI * dn)); // 中心 1 → 边缘 0
+          if (wgt > bestW) {
+            bestW = wgt;
+            const s = 1 - k * (1 - dn) * (1 - dn); // s < 1 → 向外采样 → 放大
+            sx = eye.cx + dx * s;
+            sy = eye.cy + dy * s;
+          }
+        }
+        if (bestW <= 0) continue;
+        const val = sampleBilinear(src, w, h, sx, sy);
+        const o = (y * w + x) * 4;
+        for (let c = 0; c < 3; c++) out[o + c] = src[o + c] * (1 - bestW) + val[c] * bestW;
+      }
+    }
+    return out;
+  }
+
   /* ============================================================
-     程序化测试人像
+     程序化测试人像 + 关键点坐标（68 点模型的简化示意）
      ============================================================ */
 
   function makePortrait(W, H) {
     const c = document.createElement("canvas");
-    c.width = W;
-    c.height = H;
+    c.width = W; c.height = H;
     const x = c.getContext("2d");
     const cx = W * 0.5;
 
     const bg = x.createLinearGradient(0, 0, W, H);
-    bg.addColorStop(0, "#151d29");
-    bg.addColorStop(1, "#090c12");
-    x.fillStyle = bg;
-    x.fillRect(0, 0, W, H);
+    bg.addColorStop(0, "#151d29"); bg.addColorStop(1, "#090c12");
+    x.fillStyle = bg; x.fillRect(0, 0, W, H);
 
     const glow = x.createRadialGradient(cx, H * 0.32, 20, cx, H * 0.4, W * 0.72);
-    glow.addColorStop(0, "rgba(124,92,255,0.20)");
-    glow.addColorStop(1, "rgba(0,0,0,0)");
-    x.fillStyle = glow;
-    x.fillRect(0, 0, W, H);
+    glow.addColorStop(0, "rgba(124,92,255,0.20)"); glow.addColorStop(1, "rgba(0,0,0,0)");
+    x.fillStyle = glow; x.fillRect(0, 0, W, H);
 
-    /* 肩膀 */
     x.fillStyle = "#1b2230";
-    x.beginPath();
-    x.ellipse(cx, H * 1.04, W * 0.47, H * 0.3, 0, 0, TAU);
-    x.fill();
+    x.beginPath(); x.ellipse(cx, H * 1.04, W * 0.47, H * 0.3, 0, 0, TAU); x.fill();
 
-    /* 脖子 */
     x.fillStyle = "#e3b092";
     x.fillRect(cx - 38, H * 0.7, 76, H * 0.22);
 
-    /* 后层头发 */
     x.fillStyle = "#241a1c";
-    x.beginPath();
-    x.ellipse(cx, H * 0.44, W * 0.33, H * 0.36, 0, 0, TAU);
-    x.fill();
+    x.beginPath(); x.ellipse(cx, H * 0.44, W * 0.33, H * 0.36, 0, 0, TAU); x.fill();
 
-    /* 耳朵 */
     x.fillStyle = "#e6b697";
     x.beginPath(); x.ellipse(cx - W * 0.225, H * 0.5, 16, 27, 0, 0, TAU); x.fill();
     x.beginPath(); x.ellipse(cx + W * 0.225, H * 0.5, 16, 27, 0, 0, TAU); x.fill();
 
-    /* 脸 */
     const skin = x.createRadialGradient(cx - 20, H * 0.42, 20, cx, H * 0.48, W * 0.32);
-    skin.addColorStop(0, "#f6d1b8");
-    skin.addColorStop(0.7, "#ecc1a5");
-    skin.addColorStop(1, "#d9a98d");
+    skin.addColorStop(0, "#f6d1b8"); skin.addColorStop(0.7, "#ecc1a5"); skin.addColorStop(1, "#d9a98d");
     x.fillStyle = skin;
-    x.beginPath();
-    x.ellipse(cx, H * 0.47, W * 0.225, H * 0.26, 0, 0, TAU);
-    x.fill();
+    x.beginPath(); x.ellipse(cx, H * 0.47, W * 0.225, H * 0.26, 0, 0, TAU); x.fill();
 
-    /* 脸颊腮红 */
     [[-0.13, 0.55], [0.13, 0.55]].forEach(([ox, oy]) => {
       const bl = x.createRadialGradient(cx + W * ox, H * oy, 2, cx + W * ox, H * oy, W * 0.1);
-      bl.addColorStop(0, "rgba(214,120,110,0.22)");
-      bl.addColorStop(1, "rgba(0,0,0,0)");
+      bl.addColorStop(0, "rgba(214,120,110,0.22)"); bl.addColorStop(1, "rgba(0,0,0,0)");
       x.fillStyle = bl;
-      x.beginPath();
-      x.arc(cx + W * ox, H * oy, W * 0.1, 0, TAU);
-      x.fill();
+      x.beginPath(); x.arc(cx + W * ox, H * oy, W * 0.1, 0, TAU); x.fill();
     });
 
-    /* 眼睛 */
     const eyes = [cx - W * 0.085, cx + W * 0.085];
     const eyeY = H * 0.455;
     eyes.forEach(ex => {
       x.fillStyle = "#f8f5f2";
-      x.beginPath();
-      x.ellipse(ex, eyeY, 25, 13, 0, 0, TAU);
-      x.fill();
-
+      x.beginPath(); x.ellipse(ex, eyeY, 25, 13, 0, 0, TAU); x.fill();
       x.fillStyle = "#6b4a3a";
-      x.beginPath();
-      x.arc(ex, eyeY, 11, 0, TAU);
-      x.fill();
-
+      x.beginPath(); x.arc(ex, eyeY, 11, 0, TAU); x.fill();
       x.fillStyle = "#1b1310";
-      x.beginPath();
-      x.arc(ex, eyeY, 5, 0, TAU);
-      x.fill();
-
+      x.beginPath(); x.arc(ex, eyeY, 5, 0, TAU); x.fill();
       x.fillStyle = "rgba(255,255,255,0.9)";
-      x.beginPath();
-      x.arc(ex - 4, eyeY - 4, 2.4, 0, TAU);
-      x.fill();
-
-      x.strokeStyle = "#2b1a18";
-      x.lineWidth = 3.4;
-      x.beginPath();
-      x.ellipse(ex, eyeY, 25, 13, 0, Math.PI, TAU);
-      x.stroke();
+      x.beginPath(); x.arc(ex - 4, eyeY - 4, 2.4, 0, TAU); x.fill();
+      x.strokeStyle = "#2b1a18"; x.lineWidth = 3.4;
+      x.beginPath(); x.ellipse(ex, eyeY, 25, 13, 0, Math.PI, TAU); x.stroke();
     });
 
-    /* 眉毛 */
-    x.strokeStyle = "rgba(58,36,30,0.85)";
-    x.lineWidth = 5;
+    x.strokeStyle = "rgba(58,36,30,0.85)"; x.lineWidth = 5;
     eyes.forEach(ex => {
       x.beginPath();
       x.moveTo(ex - 26, eyeY - 34);
@@ -472,37 +451,25 @@
       x.stroke();
     });
 
-    /* 鼻子 */
-    x.strokeStyle = "rgba(168,112,92,0.35)";
-    x.lineWidth = 3;
+    x.strokeStyle = "rgba(168,112,92,0.35)"; x.lineWidth = 3;
     x.beginPath();
     x.moveTo(cx, H * 0.47);
     x.quadraticCurveTo(cx + 7, H * 0.53, cx + 2, H * 0.56);
     x.stroke();
-
     x.fillStyle = "rgba(140,84,68,0.5)";
     x.beginPath(); x.ellipse(cx - 9, H * 0.565, 3, 2, 0, 0, TAU); x.fill();
     x.beginPath(); x.ellipse(cx + 9, H * 0.565, 3, 2, 0, 0, TAU); x.fill();
 
-    /* 嘴唇 */
     x.fillStyle = "#c9747c";
-    x.beginPath();
-    x.ellipse(cx, H * 0.6, 30, 11, 0, 0, TAU);
-    x.fill();
-
+    x.beginPath(); x.ellipse(cx, H * 0.6, 30, 11, 0, 0, TAU); x.fill();
     x.fillStyle = "#d98a90";
-    x.beginPath();
-    x.ellipse(cx, H * 0.607, 22, 8, 0, 0, TAU);
-    x.fill();
-
-    x.strokeStyle = "rgba(120,54,60,0.6)";
-    x.lineWidth = 1.4;
+    x.beginPath(); x.ellipse(cx, H * 0.607, 22, 8, 0, 0, TAU); x.fill();
+    x.strokeStyle = "rgba(120,54,60,0.6)"; x.lineWidth = 1.4;
     x.beginPath();
     x.moveTo(cx - 30, H * 0.597);
     x.quadraticCurveTo(cx, H * 0.6, cx + 30, H * 0.597);
     x.stroke();
 
-    /* 头发刘海 */
     x.fillStyle = "#2a1d1f";
     x.beginPath();
     x.moveTo(cx - W * 0.24, H * 0.385);
@@ -512,7 +479,6 @@
     x.quadraticCurveTo(cx - W * 0.12, H * 0.33, cx - W * 0.24, H * 0.385);
     x.fill();
 
-    /* 皮肤噪点 */
     const img = x.getImageData(0, 0, W, H);
     const d = img.data;
     for (let i = 0; i < d.length; i += 4) {
@@ -522,85 +488,227 @@
       d[i + 2] = clamp(d[i + 2] + n, 0, 255);
     }
     x.putImageData(img, 0, 0);
-
     return c;
   }
 
+  /* 关键点坐标（按宽高比例，可随画布缩放） */
+  function portraitLandmarks(W, H) {
+    const cx = W * 0.5;
+    const eyeY = H * 0.455;
+    const fcx = W * 0.5, fcy = H * 0.47, frx = W * 0.225, fry = H * 0.26;
+
+    const quad = (p0, p1, p2, t) => {
+      const u = 1 - t;
+      return { x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x,
+               y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y };
+    };
+
+    /* 下颌 / 脸轮廓：沿脸椭圆下半圈采样 */
+    const jaw = [];
+    const NJ = 17;
+    for (let i = 0; i < NJ; i++) {
+      const a = Math.PI + (Math.PI * i) / (NJ - 1); // 180° → 360°
+      jaw.push({ x: fcx + frx * Math.cos(a), y: fcy + fry * Math.sin(a) });
+    }
+
+    /* 眉毛：先画左眉，再按中轴线镜像出右眉 */
+    const brow = [];
+    const lb = { outer: cx - W * 0.13, inner: cx - W * 0.03, peak: cx - W * 0.08 };
+    const p0 = { x: lb.outer, y: eyeY - H * 0.062 };
+    const p2 = { x: lb.inner, y: eyeY - H * 0.062 };
+    const p1 = { x: lb.peak, y: eyeY - H * 0.084 };
+    for (let i = 0; i < 5; i++) {
+      const pt = quad(p0, p1, p2, i / 4);
+      brow.push(pt);
+      brow.push({ x: cx * 2 - pt.x, y: pt.y });
+    }
+
+    /* 眼睛轮廓 + 眼睛中心（供大眼使用） */
+    const eye = [];
+    const eyes = [];
+    [cx - W * 0.085, cx + W * 0.085].forEach(ex => {
+      eyes.push({ cx: ex, cy: eyeY, r: Math.max(W, H) * 0.085 });
+      const rx = W * 0.048, ry = H * 0.021;
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * TAU;
+        eye.push({ x: ex + rx * Math.cos(a), y: eyeY + ry * Math.sin(a) });
+      }
+    });
+
+    /* 鼻子：鼻梁 + 鼻尖 + 鼻翼 */
+    const nose = [
+      { x: cx, y: H * 0.485 }, { x: cx, y: H * 0.51 }, { x: cx, y: H * 0.535 },
+      { x: cx, y: H * 0.56 },
+      { x: cx - W * 0.028, y: H * 0.55 }, { x: cx - W * 0.018, y: H * 0.562 },
+      { x: cx + W * 0.018, y: H * 0.562 }, { x: cx + W * 0.028, y: H * 0.55 }
+    ];
+
+    /* 嘴巴轮廓 */
+    const mouth = [];
+    const mcx = cx, mcy = H * 0.60, mrx = W * 0.058, mry = H * 0.018;
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * TAU;
+      mouth.push({ x: mcx + mrx * Math.cos(a), y: mcy + mry * Math.sin(a) });
+    }
+
+    return { jaw, brow, eye, nose, mouth, eyes };
+  }
+
   /* ============================================================
-     实验二：自拍实验室
+     关键点可视化（实验一）
+     ============================================================ */
+
+  const LM_COLORS = { jaw: "#fbbf24", brow: "#34d399", eye: "#22d3ee", nose: "#f472b6", mouth: "#7c5cff" };
+  const LM = { ctx: null, portrait: null, data: null, regions: new Set(["jaw", "brow", "eye", "nose", "mouth"]) };
+
+  function drawLandmarks() {
+    if (!LM.ctx) return;
+    const cv = LM.ctx.canvas;
+    LM.ctx.drawImage(LM.portrait, 0, 0);
+    LM.ctx.lineWidth = 1.4;
+    for (const key of ["jaw", "brow", "eye", "nose", "mouth"]) {
+      if (!LM.regions.has(key)) continue;
+      const pts = LM.data[key];
+      const color = LM_COLORS[key];
+      LM.ctx.strokeStyle = color;
+      LM.ctx.globalAlpha = 0.85;
+      LM.ctx.beginPath();
+      pts.forEach((p, i) => (i ? LM.ctx.lineTo(p.x, p.y) : LM.ctx.moveTo(p.x, p.y)));
+      if (key === "eye" || key === "mouth") LM.ctx.closePath();
+      LM.ctx.stroke();
+      LM.ctx.fillStyle = color;
+      LM.ctx.globalAlpha = 1;
+      pts.forEach(p => { LM.ctx.beginPath(); LM.ctx.arc(p.x, p.y, 2.6, 0, TAU); LM.ctx.fill(); });
+    }
+  }
+
+  function initLandmarks() {
+    const cv = $("lmCanvas");
+    if (!cv) return;
+    LM.ctx = cv.getContext("2d");
+    LM.portrait = makePortrait(cv.width, cv.height);
+    LM.data = portraitLandmarks(cv.width, cv.height);
+    drawLandmarks();
+    document.querySelectorAll(".lm-region").forEach(cb => {
+      cb.addEventListener("change", () => {
+        if (cb.checked) LM.regions.add(cb.value); else LM.regions.delete(cb.value);
+        drawLandmarks();
+      });
+    });
+  }
+
+  /* ============================================================
+     自拍实验室
      ============================================================ */
 
   const LAB = {
     base: null,
-    w: 0,
-    h: 0,
+    origCanvas: null,
+    lastResult: null,
+    w: 0, h: 0,
     mask: null,
-    cx: 0,
-    cy: 0,
-    R: 0,
+    cx: 0, cy: 0, R: 0,
+    eyes: [],
+    isTest: true,
     showMask: false,
-    params: { smooth: 40, whiten: 25, slim: 0 }
+    cmp: false,
+    divider: 0,
+    dragging: false,
+    divEls: null,
+    params: { smooth: 40, whiten: 25, slim: 0, eye: 0, texture: 30 }
   };
 
   let portrait = null;
   let labTimer = null;
 
-  function loadBaseFromCanvas(canvas) {
-    const w = canvas.width;
-    const h = canvas.height;
+  function loadBaseFromCanvas(canvas, isTest) {
+    const w = canvas.width, h = canvas.height;
     const ctx = canvas.getContext("2d");
     const data = ctx.getImageData(0, 0, w, h);
 
     LAB.base = data;
-    LAB.w = w;
-    LAB.h = h;
+    LAB.w = w; LAB.h = h;
     LAB.mask = buildMask(data.data, w, h);
 
     const box = maskBox(LAB.mask, w, h, 0.5);
     LAB.cx = (box.x0 + box.x1) / 2;
-    LAB.cy = box.y0 + (box.y1 - box.y0) * 0.45;
-    LAB.R = Math.max(box.x1 - box.x0, box.y1 - box.y0) * 0.62;
+    LAB.cy = box.y0 + (box.y1 - box.y0) * 0.62;   // 下颌区域
+    LAB.R = (box.y1 - box.y0) * 0.5;
+
+    if (isTest) {
+      LAB.eyes = portraitLandmarks(w, h).eyes;
+      LAB.isTest = true;
+    } else {
+      const bw = box.x1 - box.x0, bh = box.y1 - box.y0;
+      const ey = box.y0 + bh * 0.38;
+      LAB.eyes = [
+        { cx: box.x0 + bw * 0.34, cy: ey, r: Math.max(bw, bh) * 0.22 },
+        { cx: box.x0 + bw * 0.66, cy: ey, r: Math.max(bw, bh) * 0.22 }
+      ];
+      LAB.isTest = false;
+    }
+
+    /* 原图离屏画布（用于对比 / 导出） */
+    const orig = document.createElement("canvas");
+    orig.width = w; orig.height = h;
+    orig.getContext("2d").putImageData(data, 0, 0);
+    LAB.origCanvas = orig;
 
     const cv = $("labCanvas");
-    cv.width = w;
-    cv.height = h;
-    $("labInfo").textContent = w + " × " + h;
+    cv.width = w; cv.height = h;
+    $("labInfo").textContent = w + " × " + h + (LAB.isTest ? "（测试人像 · 带关键点）" : "（自定义照片）");
 
+    LAB.divider = Math.round(w / 2);
+    LAB.lastResult = new ImageData(new Uint8ClampedArray(data.data), w, h);
     processLab();
+  }
+
+  function renderLab() {
+    if (!LAB.lastResult) return;
+    const ctx = $("labCanvas").getContext("2d");
+    ctx.putImageData(LAB.lastResult, 0, 0);
+
+    if (LAB.cmp && !LAB.showMask && LAB.origCanvas) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, LAB.divider, LAB.h);
+      ctx.clip();
+      ctx.drawImage(LAB.origCanvas, 0, 0);
+      ctx.restore();
+    }
+    setDividerVisible(LAB.cmp && !LAB.showMask);
+    updateDividerPos();
   }
 
   function processLab() {
     if (!LAB.base) return;
     const t0 = performance.now();
-
-    const w = LAB.w, h = LAB.h;
-    const mask = LAB.mask;
-    const { smooth, whiten, slim } = LAB.params;
+    const w = LAB.w, h = LAB.h, mask = LAB.mask;
+    const { smooth, whiten, slim, eye, texture } = LAB.params;
     const ctx = $("labCanvas").getContext("2d");
 
+    /* 掩膜视图 */
     if (LAB.showMask) {
       ctx.putImageData(LAB.base, 0, 0);
       const off = document.createElement("canvas");
-      off.width = w;
-      off.height = h;
+      off.width = w; off.height = h;
       const octx = off.getContext("2d");
       const ov = octx.createImageData(w, h);
       for (let i = 0; i < w * h; i++) {
         const p = i * 4;
-        ov.data[p] = 244;
-        ov.data[p + 1] = 114;
-        ov.data[p + 2] = 182;
+        ov.data[p] = 244; ov.data[p + 1] = 114; ov.data[p + 2] = 182;
         ov.data[p + 3] = mask[i] * 165;
       }
       octx.putImageData(ov, 0, 0);
       ctx.drawImage(off, 0, 0);
+      setDividerVisible(false);
       $("labTime").textContent = "掩膜视图";
       return;
     }
 
     let px = new Uint8ClampedArray(LAB.base.data);
 
-    /* 1. 形变（瘦脸） */
+    /* 1. 瘦脸（径向反变换） */
     if (slim > 0.5) {
       px = slimWarp(px, w, h, mask, LAB.cx, LAB.cy, LAB.R, (slim / 100) * 0.45);
     }
@@ -616,6 +724,16 @@
         px[i + 1] = px[i + 1] * (1 - t) + bil[i + 1] * t;
         px[i + 2] = px[i + 2] * (1 - t) + bil[i + 2] * t;
       }
+      /* 高频回贴：把原图微纹理按比例加回，避免塑料脸 */
+      if (texture > 0.5) {
+        const low = gaussianBlur(LAB.base.data, w, h, 2);
+        const alpha = (texture / 100) * 0.5;
+        for (let i = 0; i < px.length; i += 4) {
+          px[i] = clamp(px[i] + alpha * (LAB.base.data[i] - low[i]), 0, 255);
+          px[i + 1] = clamp(px[i + 1] + alpha * (LAB.base.data[i + 1] - low[i + 1]), 0, 255);
+          px[i + 2] = clamp(px[i + 2] + alpha * (LAB.base.data[i + 2] - low[i + 2]), 0, 255);
+        }
+      }
     }
 
     /* 3. 掩膜内美白 */
@@ -630,13 +748,89 @@
       }
     }
 
-    ctx.putImageData(new ImageData(px, w, h), 0, 0);
+    /* 4. 大眼（关键点局部放大） */
+    if (eye > 0.5) {
+      px = eyeWarp(px, w, h, LAB.eyes, (eye / 100) * 0.35);
+    }
+
+    LAB.lastResult = new ImageData(px, w, h);
+    renderLab();
     $("labTime").textContent = Math.round(performance.now() - t0) + " ms";
   }
 
   function scheduleLab() {
     clearTimeout(labTimer);
     labTimer = setTimeout(processLab, 90);
+  }
+
+  /* 前后对比分割线 DOM */
+  function buildDivider() {
+    const box = document.querySelector("#lab .canvas-box");
+    if (!box) return;
+    const line = document.createElement("div"); line.className = "divider-line";
+    const handle = document.createElement("div"); handle.className = "divider-handle"; handle.textContent = "⇔";
+    const labL = document.createElement("div"); labL.className = "divider-label left"; labL.textContent = "原图";
+    const labR = document.createElement("div"); labR.className = "divider-label right"; labR.textContent = "美颜后";
+    box.append(line, handle, labL, labR);
+    LAB.divEls = { line, handle, left: labL, right: labR };
+    setDividerVisible(false);
+  }
+  function setDividerVisible(v) {
+    if (!LAB.divEls) return;
+    const d = v ? "block" : "none";
+    ["line", "handle", "left", "right"].forEach(k => { LAB.divEls[k].style.display = d; });
+  }
+  function updateDividerPos() {
+    if (!LAB.divEls || LAB.w <= 0) return;
+    const pct = (LAB.divider / LAB.w) * 100 + "%";
+    LAB.divEls.line.style.left = pct;
+    LAB.divEls.handle.style.left = pct;
+  }
+
+  function bindDivider() {
+    const cv = $("labCanvas");
+    if (!cv) return;
+    const move = e => {
+      const rect = cv.getBoundingClientRect();
+      let x = ((e.clientX - rect.left) / rect.width) * LAB.w;
+      LAB.divider = clamp(x, 0, LAB.w);
+      renderLab();
+    };
+    cv.addEventListener("pointerdown", e => {
+      if (!LAB.cmp || LAB.showMask) return;
+      LAB.dragging = true;
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      move(e);
+    });
+    cv.addEventListener("pointermove", e => { if (LAB.dragging) move(e); });
+    const stop = () => { LAB.dragging = false; };
+    cv.addEventListener("pointerup", stop);
+    cv.addEventListener("pointercancel", stop);
+  }
+
+  /* 导出对比图 */
+  function exportCompare() {
+    if (!LAB.lastResult || !LAB.origCanvas) return;
+    const w = LAB.w, h = LAB.h;
+    const pad = 24, gap = 16, labelH = 28;
+    const cw = w * 2 + gap + pad * 2, ch = h + pad * 2 + labelH;
+    const cv = document.createElement("canvas");
+    cv.width = cw; cv.height = ch;
+    const x = cv.getContext("2d");
+    x.fillStyle = "#0b0d13"; x.fillRect(0, 0, cw, ch);
+    x.fillStyle = "#9096a8"; x.font = "13px ui-monospace, monospace";
+    x.fillText("原图", pad, pad + 12);
+    x.fillText("美颜后", pad + w + gap, pad + 12);
+    x.drawImage(LAB.origCanvas, pad, pad + labelH, w, h);
+    const res = document.createElement("canvas");
+    res.width = w; res.height = h;
+    res.getContext("2d").putImageData(LAB.lastResult, 0, 0);
+    x.drawImage(res, pad + w + gap, pad + labelH, w, h);
+
+    const a = document.createElement("a");
+    a.download = "beauty-compare.png";
+    a.href = cv.toDataURL("image/png");
+    document.body.appendChild(a); a.click(); a.remove();
   }
 
   /* ============================================================
@@ -660,42 +854,39 @@
   }
 
   function bindUI() {
-    /* 对比实验参数 */
     $("cmpRadius").addEventListener("input", e => {
       CMP.radius = Number(e.target.value);
       $("cmpRadiusOut").textContent = CMP.radius;
       scheduleCompare();
     });
-
     $("cmpSigma").addEventListener("input", e => {
       CMP.sigmaR = Number(e.target.value);
       $("cmpSigmaOut").textContent = CMP.sigmaR;
       scheduleCompare();
     });
 
-    /* 自拍实验室参数 */
-    $("smooth").addEventListener("input", e => {
-      LAB.params.smooth = Number(e.target.value);
-      $("smoothOut").textContent = LAB.params.smooth;
-      scheduleLab();
-    });
-
-    $("whiten").addEventListener("input", e => {
-      LAB.params.whiten = Number(e.target.value);
-      $("whitenOut").textContent = LAB.params.whiten;
-      scheduleLab();
-    });
-
-    $("slim").addEventListener("input", e => {
-      LAB.params.slim = Number(e.target.value);
-      $("slimOut").textContent = LAB.params.slim;
-      scheduleLab();
-    });
+    const bindRange = (id, key) => {
+      $(id).addEventListener("input", e => {
+        LAB.params[key] = Number(e.target.value);
+        $(id + "Out").textContent = LAB.params[key];
+        scheduleLab();
+      });
+    };
+    bindRange("smooth", "smooth");
+    bindRange("whiten", "whiten");
+    bindRange("slim", "slim");
+    bindRange("eye", "eye");
+    bindRange("texture", "texture");
 
     $("maskToggle").addEventListener("change", e => {
       LAB.showMask = e.target.checked;
       processLab();
     });
+    $("cmpToggle").addEventListener("change", e => {
+      LAB.cmp = e.target.checked;
+      renderLab();
+    });
+    $("exportBtn").addEventListener("click", exportCompare);
 
     $("photoInput").addEventListener("change", e => {
       const file = e.target.files && e.target.files[0];
@@ -707,11 +898,10 @@
         const w = Math.max(1, Math.round(img.width * scale));
         const h = Math.max(1, Math.round(img.height * scale));
         const tmp = document.createElement("canvas");
-        tmp.width = w;
-        tmp.height = h;
+        tmp.width = w; tmp.height = h;
         tmp.getContext("2d").drawImage(img, 0, 0, w, h);
         URL.revokeObjectURL(url);
-        loadBaseFromCanvas(tmp);
+        loadBaseFromCanvas(tmp, false);
       };
       img.onerror = () => URL.revokeObjectURL(url);
       img.src = url;
@@ -719,7 +909,7 @@
 
     $("labReset").addEventListener("click", () => {
       if (!portrait) portrait = makePortrait(520, 620);
-      loadBaseFromCanvas(portrait);
+      loadBaseFromCanvas(portrait, true);
     });
   }
 
@@ -728,9 +918,12 @@
     renderCompare();
 
     portrait = makePortrait(520, 620);
-    loadBaseFromCanvas(portrait);
+    loadBaseFromCanvas(portrait, true);
 
+    initLandmarks();
+    buildDivider();
     bindUI();
+    bindDivider();
     bindNav();
     $("year").textContent = new Date().getFullYear();
 
