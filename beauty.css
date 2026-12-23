@@ -236,8 +236,9 @@ input[type="range"]::-moz-range-thumb {
 
 .lab-meta {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   max-width: 420px;
   margin: 10px auto 0;
   font-family: var(--mono);
@@ -246,6 +247,26 @@ input[type="range"]::-moz-range-thumb {
 }
 
 .lab-controls { display: grid; gap: 22px; }
+
+/* 分组标题与分组内间距 */
+.ctrl-group { display: grid; gap: 18px; }
+.ctrl-group > .mini-label { margin-bottom: -4px; }
+
+.lab-meta span#labFace {
+  color: var(--green);
+  white-space: nowrap;
+}
+
+.swatch.auto {
+  background: linear-gradient(135deg, var(--violet), var(--cyan));
+  color: #fff;
+  font-size: 0.6rem;
+  font-family: var(--mono);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
 
 .mask-toggle {
   display: inline-flex;

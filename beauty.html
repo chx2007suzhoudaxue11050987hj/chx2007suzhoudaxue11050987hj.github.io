@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>常欢笑 · AI 美颜实验室</title>
-  <meta name="description" content="作业 03：拆解 AI 美颜的流水线，用原生 Canvas 实现保边磨皮、肤色掩膜、美白与瘦脸，并可调参数实时观察。">
+  <meta name="description" content="作业 03：拆解 AI 美颜的流水线。先自动识别眉、眼、鼻、唇，再做保边磨皮、肤色掩膜、美白、瘦脸与分区上妆，所有参数可调并实时预览。">
   <meta name="theme-color" content="#07080c">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="beauty.css">
@@ -22,7 +22,7 @@
         <a href="index.html">首页</a>
         <a href="#pipeline">流水线</a>
         <a href="#landmark">关键点</a>
-        <a href="#smooth">磨皮对比</a>
+        <a href="#smoothCompare">磨皮对比</a>
         <a href="#lab">自拍实验室</a>
         <a href="#math">算法拆解</a>
         <a href="#learn">迭代记录</a>
@@ -44,7 +44,7 @@
         <p class="lead">
           这不是套个滤镜看效果，而是把磨皮、关键点、分区形变、美白背后的算子写成可调参数的实验：
           拖动一个 σ，就能看到它究竟改动了哪些像素、又保住了哪些边缘。第三期再往前一步：
-          风格滤镜、分区妆容、电子头发、穿搭叠层和可拖拽贴纸，全部本机实时跑。
+          上传照片后先自动识别眉、眼、鼻、唇的位置，再把妆容画到该在的地方。
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="#lab">进入自拍实验室</a>
@@ -52,7 +52,7 @@
         </div>
         <div class="hero-stats">
           <div class="stat"><strong>V3</strong><span>第三期 · 隔周迭代</span></div>
-          <div class="stat"><strong>8</strong><span>个处理环节</span></div>
+          <div class="stat"><strong>9</strong><span>个处理环节</span></div>
           <div class="stat"><strong>0</strong><span>个外部依赖</span></div>
         </div>
       </div>
@@ -83,8 +83,8 @@
         </ol>
         <hr>
         <p class="pipe-note">
-          本页实现了第 1–5 步的可交互版本：第 2、3 步在测试人像上用预置关键点演示分区形变与上妆，
-          真实自拍仍用肤色掩膜近似；下一阶段计划接入真正的人脸检测模型。
+          本页实现了第 1–5 步的可交互版本：测试人像用预置关键点演示，上传的照片则从像素里自动识别眉、眼、鼻、唇，
+          再按五官形状分区上妆；下一阶段计划接入真正的人脸关键点模型，覆盖侧脸与遮挡。
         </p>
       </aside>
     </section>
@@ -108,7 +108,7 @@
           <span class="step-no">02</span>
           <h3>关键点</h3>
           <p>定位眼睛、鼻尖、嘴角、下颌线。瘦脸和大眼之所以能只动脸、不歪背景，靠的就是这些坐标分区。</p>
-          <span class="tag ok">本页：68 点演示</span>
+          <span class="tag ok">本页：五官自动识别</span>
         </article>
         <article class="card step-item reveal">
           <span class="step-no">03</span>
@@ -119,8 +119,8 @@
         <article class="card step-item reveal">
           <span class="step-no">04</span>
           <h3>上妆与调色</h3>
-          <p>在肤色区域内提亮、压黄、统一色温，再按关键点分区上妆：口红、眼影、腮红各走各的掩膜，边界干净不串色。</p>
-          <span class="tag ok">本页：掩膜 + 分区上妆</span>
+          <p>先从像素里找出眉、眼、鼻、唇，再在肤色区域内提亮、压黄、统一色温；口红、眼影、腮红沿五官形状各走各的掩膜，边界干净不串色。</p>
+          <span class="tag ok">本页：五官定位 + 分区上妆</span>
         </article>
         <article class="card step-item reveal">
           <span class="step-no">05</span>
@@ -138,7 +138,7 @@
         <h2>实验一：一张脸上有多少个坐标</h2>
         <p class="sub">
           美颜能“只动脸”，前提是先知道脸在哪、五官在哪。下面这张测试人像标出了 68 点模型的简化版：
-          勾选分区，看瘦脸和大眼分别受哪些点控制。
+          勾选分区，看瘦脸和大眼分别受哪些点控制。实验室里上传的照片也会按同样的逻辑自动找五官。
         </p>
       </div>
 
@@ -158,7 +158,7 @@
             </div>
             <p class="ctrl-hint">
               真实产品用 MTCNN / RetinaFace 实时回归这些坐标；本页在测试人像上预置坐标，
-              用来演示“按分区做局部形变”如何避免背景跟着歪。上传的自拍仍走肤色掩膜近似。
+              上传自拍时则用“肤色轮廓 + 暗区聚类 + 唇色检测”自动定位，勾选“显示五官识别”可以看到结果。
             </p>
             <div class="mini-table">
               <div class="mt-row mt-head"><span>方法</span><span>速度</span><span>遮挡</span><span>精度</span></div>
@@ -172,7 +172,7 @@
     </section>
 
     <!-- ============ 磨皮对比 ============ -->
-    <section id="smooth" class="section">
+    <section id="smoothCompare" class="section">
       <div class="section-head reveal">
         <p class="kicker">03 / EDGE-PRESERVING FILTER</p>
         <h2>实验二：为什么磨皮不用高斯模糊</h2>
@@ -253,8 +253,8 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
         <p class="kicker">04 / SELFIE LAB</p>
         <h2>实验三：给一张脸做实时美颜</h2>
         <p class="sub">
-          默认是一张程序绘制的测试人像（带关键点），也可以换成你自己的照片。所有计算都在本机浏览器里完成，
-          照片不会上传到任何服务器：磨皮、形变、风格滤镜、妆容、头发、穿搭和贴纸都实时可调，还能导出对比图。
+          默认是一张程序绘制的测试人像（带关键点），也可以换成你自己的照片。上传后先自动识别眉、眼、鼻、唇的位置，
+          再按五官形状上妆；磨皮、重塑、调色、滤镜和贴纸都实时可调，全部在本机完成，还能导出对比图。
         </p>
       </div>
 
@@ -265,35 +265,86 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
           </div>
           <div class="lab-meta">
             <span id="labInfo">520 × 620</span>
+            <span id="labFace">五官识别中…</span>
             <span id="labTime">— ms</span>
           </div>
         </div>
 
         <div class="lab-controls">
-          <div class="ctrl">
-            <div class="ctrl-head"><span>磨皮</span><output id="smoothOut">40</output></div>
-            <input id="smooth" type="range" min="0" max="100" step="1" value="40" aria-label="磨皮强度">
-            <p class="ctrl-hint">双边滤波半径随强度增大；边缘不会被一起抹掉。</p>
+          <div class="ctrl-group">
+            <p class="mini-label">基础美颜</p>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>磨皮</span><output id="smoothOut">40</output></div>
+              <input id="smooth" type="range" min="0" max="100" step="1" value="40" aria-label="磨皮强度">
+              <p class="ctrl-hint">双边滤波半径随强度增大；边缘不会被一起抹掉。</p>
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>美白</span><output id="whitenOut">25</output></div>
+              <input id="whiten" type="range" min="0" max="100" step="1" value="25" aria-label="美白强度">
+              <p class="ctrl-hint">只在肤色掩膜内提亮，头发和眼眶保持原样。</p>
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>保留肤质</span><output id="textureOut">30</output></div>
+              <input id="texture" type="range" min="0" max="100" step="1" value="30" aria-label="肤质保留强度">
+              <p class="ctrl-hint">把原图的高频细节按比例加回磨皮结果，避免“塑料脸”。</p>
+            </div>
           </div>
-          <div class="ctrl">
-            <div class="ctrl-head"><span>美白</span><output id="whitenOut">25</output></div>
-            <input id="whiten" type="range" min="0" max="100" step="1" value="25" aria-label="美白强度">
-            <p class="ctrl-hint">只在肤色掩膜内提亮，头发和眼眶保持原样。</p>
+
+          <div class="ctrl-group">
+            <p class="mini-label">面部重塑</p>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>瘦脸</span><output id="slimOut">0</output></div>
+              <input id="slim" type="range" min="0" max="100" step="1" value="0" aria-label="瘦脸强度">
+              <p class="ctrl-hint">以下颌区域为中心做径向收缩，背景不会跟着歪。</p>
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>小脸</span><output id="smallFaceOut">0</output></div>
+              <input id="smallFace" type="range" min="0" max="100" step="1" value="0" aria-label="小脸强度">
+              <p class="ctrl-hint">只沿水平方向收窄脸部轮廓，纵向五官比例保持不变。</p>
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>大眼</span><output id="eyeOut">0</output></div>
+              <input id="eye" type="range" min="0" max="100" step="1" value="0" aria-label="大眼强度">
+              <p class="ctrl-hint">按识别到的眼睛坐标做局部放大，只影响眼眶附近一小片区域。</p>
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>亮眼</span><output id="eyeBrightOut">0</output></div>
+              <input id="eyeBright" type="range" min="0" max="100" step="1" value="0" aria-label="亮眼强度">
+              <p class="ctrl-hint">在瞳孔周围的小椭圆内提亮，让眼神更清透，不会漂白眼周皮肤。</p>
+            </div>
           </div>
-          <div class="ctrl">
-            <div class="ctrl-head"><span>瘦脸</span><output id="slimOut">0</output></div>
-            <input id="slim" type="range" min="0" max="100" step="1" value="0" aria-label="瘦脸强度">
-            <p class="ctrl-hint">以下颌区域为中心做径向收缩。测试人像有关键点约束，背景不易变形；自定义照片按掩膜近似。</p>
-          </div>
-          <div class="ctrl">
-            <div class="ctrl-head"><span>大眼</span><output id="eyeOut">0</output></div>
-            <input id="eye" type="range" min="0" max="100" step="1" value="0" aria-label="大眼强度">
-            <p class="ctrl-hint">按眼睛关键点做局部放大，只影响眼眶附近一小片区域。</p>
-          </div>
-          <div class="ctrl">
-            <div class="ctrl-head"><span>保留肤质</span><output id="textureOut">30</output></div>
-            <input id="texture" type="range" min="0" max="100" step="1" value="30" aria-label="肤质保留强度">
-            <p class="ctrl-hint">把原图的高频细节按比例加回磨皮结果，避免“塑料脸”，保留毛孔与皮肤质感。</p>
+
+          <div class="ctrl-group">
+            <p class="mini-label">调色与质感</p>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>亮度</span><output id="brightOut">0</output></div>
+              <input id="bright" type="range" min="-100" max="100" step="1" value="0" aria-label="亮度">
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>对比度</span><output id="contrastOut">0</output></div>
+              <input id="contrast" type="range" min="-100" max="100" step="1" value="0" aria-label="对比度">
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>色温</span><output id="tempOut">0</output></div>
+              <input id="temp" type="range" min="-100" max="100" step="1" value="0" aria-label="色温">
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>饱和度</span><output id="satOut">0</output></div>
+              <input id="sat" type="range" min="-100" max="100" step="1" value="0" aria-label="饱和度">
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>立体光影</span><output id="sculptOut">0</output></div>
+              <input id="sculpt" type="range" min="0" max="100" step="1" value="0" aria-label="立体光影强度">
+              <p class="ctrl-hint">用 screen 提亮鼻梁与颧骨、用 multiply 压暗下颌，给平面照片一点体积。</p>
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>锐化</span><output id="sharpenOut">0</output></div>
+              <input id="sharpen" type="range" min="0" max="100" step="1" value="0" aria-label="锐化强度">
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>颗粒</span><output id="grainOut">0</output></div>
+              <input id="grain" type="range" min="0" max="100" step="1" value="0" aria-label="颗粒强度">
+            </div>
           </div>
 
           <div class="play-group">
@@ -314,7 +365,7 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
           </div>
 
           <div class="play-group">
-            <p class="mini-label">妆容风格</p>
+            <p class="mini-label">妆容风格 <span class="tag ok">先识别五官再上妆</span></p>
             <div class="chip-row" id="makeupRow">
               <button class="chip active" data-makeup="none" type="button">无</button>
               <button class="chip" data-makeup="nude" type="button">伪素颜</button>
@@ -325,37 +376,34 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
             <div class="ctrl">
               <div class="ctrl-head"><span>妆容浓度</span><output id="makeupIntensityOut">70</output></div>
               <input id="makeupIntensity" type="range" min="0" max="100" step="1" value="70" aria-label="妆容浓度">
+              <p class="ctrl-hint">浓度同时作用于唇、眼影、腮红与眉色，方便对比“有妆 / 无妆”。</p>
             </div>
-          </div>
-
-          <div class="play-group">
-            <p class="mini-label">电子头发</p>
-            <div class="chip-row" id="hairRow">
-              <button class="chip active" data-hair="none" type="button">默认</button>
-              <button class="chip" data-hair="long" type="button">黑长直</button>
-              <button class="chip" data-hair="wave" type="button">羊毛卷</button>
-              <button class="chip" data-hair="bob" type="button">波波头</button>
-              <button class="chip" data-hair="twin" type="button">双马尾</button>
-              <button class="chip" data-hair="streak" type="button">千禧挑染</button>
+            <p class="mini-label" style="margin-top:16px">唇色</p>
+            <div class="swatch-row" id="lipRow">
+              <button class="swatch auto active" data-color="auto" type="button" aria-label="自动唇色">A</button>
+              <button class="swatch" data-color="#c96a75" type="button" style="--c:#c96a75" aria-label="玫瑰豆沙"></button>
+              <button class="swatch" data-color="#d02b3f" type="button" style="--c:#d02b3f" aria-label="正红"></button>
+              <button class="swatch" data-color="#b97a72" type="button" style="--c:#b97a72" aria-label="奶茶裸棕"></button>
+              <button class="swatch" data-color="#e58f86" type="button" style="--c:#e58f86" aria-label="蜜桃"></button>
+              <button class="swatch" data-color="#8e2748" type="button" style="--c:#8e2748" aria-label="莓果"></button>
+              <button class="swatch" data-color="#7a4a3a" type="button" style="--c:#7a4a3a" aria-label="焦糖棕"></button>
             </div>
-            <div class="swatch-row" id="hairColorRow">
-              <button class="swatch active" data-color="#1a1410" type="button" style="--c:#1a1410" aria-label="黑色"></button>
-              <button class="swatch" data-color="#6b3410" type="button" style="--c:#6b3410" aria-label="棕色"></button>
-              <button class="swatch" data-color="#d4a574" type="button" style="--c:#d4a574" aria-label="金色"></button>
-              <button class="swatch" data-color="#c0392b" type="button" style="--c:#c0392b" aria-label="红色"></button>
-              <button class="swatch" data-color="#8e44ad" type="button" style="--c:#8e44ad" aria-label="紫色"></button>
-              <button class="swatch" data-color="#ec4899" type="button" style="--c:#ec4899" aria-label="粉色"></button>
+            <p class="mini-label" style="margin-top:14px">眼影</p>
+            <div class="swatch-row" id="shadowRow">
+              <button class="swatch auto active" data-color="auto" type="button" aria-label="自动眼影">A</button>
+              <button class="swatch" data-color="#b9835f" type="button" style="--c:#b9835f" aria-label="大地"></button>
+              <button class="swatch" data-color="#e0bfa0" type="button" style="--c:#e0bfa0" aria-label="香槟"></button>
+              <button class="swatch" data-color="#d98fa3" type="button" style="--c:#d98fa3" aria-label="粉调"></button>
+              <button class="swatch" data-color="#8f6fb5" type="button" style="--c:#8f6fb5" aria-label="紫调"></button>
+              <button class="swatch" data-color="#6c7f99" type="button" style="--c:#6c7f99" aria-label="蓝灰"></button>
             </div>
-          </div>
-
-          <div class="play-group">
-            <p class="mini-label">穿搭 <span class="tag ok">全身照效果更佳</span></p>
-            <div class="chip-row" id="outfitRow">
-              <button class="chip active" data-outfit="none" type="button">无</button>
-              <button class="chip" data-outfit="necklace" type="button">项链</button>
-              <button class="chip" data-outfit="scarf" type="button">丝巾</button>
-              <button class="chip" data-outfit="blazer" type="button">西装领</button>
-              <button class="chip" data-outfit="bow" type="button">蝴蝶结</button>
+            <p class="mini-label" style="margin-top:14px">腮红</p>
+            <div class="swatch-row" id="blushRow">
+              <button class="swatch auto active" data-color="auto" type="button" aria-label="自动腮红">A</button>
+              <button class="swatch" data-color="#f3a493" type="button" style="--c:#f3a493" aria-label="蜜桃"></button>
+              <button class="swatch" data-color="#e07a86" type="button" style="--c:#e07a86" aria-label="玫瑰"></button>
+              <button class="swatch" data-color="#f0b790" type="button" style="--c:#f0b790" aria-label="奶杏"></button>
+              <button class="swatch" data-color="#c08ad0" type="button" style="--c:#c08ad0" aria-label="紫霞"></button>
             </div>
           </div>
 
@@ -385,6 +433,10 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
               <span>显示肤色掩膜</span>
             </label>
             <label class="mask-toggle">
+              <input type="checkbox" id="faceToggle">
+              <span>显示五官识别</span>
+            </label>
+            <label class="mask-toggle">
               <input type="checkbox" id="cmpToggle">
               <span>对比原图（拖动分割线）</span>
             </label>
@@ -395,10 +447,12 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
               上传照片
               <input type="file" id="photoInput" accept="image/*" hidden>
             </label>
+            <button class="btn btn-ghost" id="oneKeyBtn" type="button">一键美颜</button>
             <button class="btn btn-ghost" id="labReset" type="button">恢复测试人像</button>
             <button class="btn btn-primary" id="exportBtn" type="button">导出对比图</button>
+            <button class="btn btn-ghost" id="exportSingleBtn" type="button">导出单图</button>
           </div>
-          <p class="ctrl-hint lab-privacy">支持 JPG / PNG；建议正脸、光线均匀。处理在本机完成，刷新即清除。</p>
+          <p class="ctrl-hint lab-privacy">支持 JPG / PNG；建议正脸、光线均匀。五官识别与所有处理都在本机完成，刷新即清除。</p>
         </div>
       </div>
     </section>
@@ -407,7 +461,7 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
     <section id="math" class="section">
       <div class="section-head reveal">
         <p class="kicker">05 / UNDER THE HOOD</p>
-        <h2>八个算子的数学形式</h2>
+        <h2>九个算子的数学形式</h2>
         <p class="sub">页面上每个滑块背后其实只有这几行公式。看懂它们，调参就不再是碰运气。</p>
       </div>
 
@@ -480,12 +534,20 @@ CCD: R ← (x-1), B ← (x+1)  // 色偏</code></pre>
         </article>
 
         <article class="card math-card reveal">
-          <h3>⑧ 妆容合成（multiply + 羽化）</h3>
-          <pre class="code"><code>ctx.globalCompositeOperation = "multiply"
-fill(lip, α)          // 颜色吃进唇色
-ctx.globalCompositeOperation = "source-over"
-blush = radial(cheek, α)  // 边缘羽化到 0</code></pre>
-          <p>上妆不是覆盖，而是用 multiply 让颜色与皮肤融合，再用径向渐变在边缘羽化到 0——腮红、眼影都只在五官分区内生效，边界干净不串色。</p>
+          <h3>⑧ 五官定位 → 分区上妆</h3>
+          <pre class="code"><code>eye  = argmin L(p)      p ∈ 眼部窗口
+lip  = centroid{ p | R(p)-G(p) > τ }
+M_f  = feathered(shape(landmark))
+out  = multiply(face, M_f, makecolor)</code></pre>
+          <p>上妆前先从像素里找出眉、眼、鼻、唇：眼和眉是窗口内最暗的区域，嘴唇是下半脸红色分量最强的一团。拿到坐标后再沿五官形状羽化上妆，妆就长在脸上，而不是贴在椭圆上。</p>
+        </article>
+
+        <article class="card math-card reveal">
+          <h3>⑨ 亮眼与立体光影</h3>
+          <pre class="code"><code>L' = L + (255 - L) · α · w(r)
+highlight: screen(white, 鼻梁 / 颧骨)
+shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
+          <p>亮眼只在瞳孔周围的小椭圆内提亮，权重 w(r) 从中心到边缘衰减到 0；立体光影用 screen 提亮鼻梁和颧骨、用 multiply 压暗下颌，一张平面照片就有了体积。</p>
         </article>
       </div>
     </section>
@@ -511,8 +573,8 @@ blush = radial(cheek, α)  // 边缘羽化到 0</code></pre>
         </article>
         <article class="insight reveal">
           <span class="num">03</span>
-          <h3>调色安全，形变危险</h3>
-          <p>美白做错了顶多颜色怪，瘦脸做错了整个人会变形。没有关键点时，形变范围只能靠掩膜近似——这一期在测试人像上用关键点分区改进了，真实自拍仍要等接入检测模型。</p>
+          <h3>形变要先知道五官在哪</h3>
+          <p>美白做错了顶多颜色怪，瘦脸做错了整个人会变形。这一期把五官识别补上：先定位眉眼、鼻唇和脸轮廓，再决定动哪里、动多少；侧脸和遮挡场景仍是下一阶段要攻克的点。</p>
         </article>
       </div>
 
@@ -535,14 +597,14 @@ blush = radial(cheek, α)  // 边缘羽化到 0</code></pre>
           <span class="tl-dot"></span>
           <div class="tl-body">
             <div class="tl-head"><h4>V3 · 第三期（本期）</h4><span class="tl-date">已发布</span></div>
-            <p>新增风格滤镜（胶片 / 复古 CCD / 港风…）、分区妆容（伪素颜 / 淡妆 / 千禧辣妹 / 浓妆）、电子头发、穿搭叠层与可拖拽贴纸，渲染管线升级为「像素结果 + 矢量叠层」。</p>
+            <p>新增五官自动识别（眉 / 眼 / 鼻 / 唇）与分区妆容、六款风格滤镜、唇色 / 眼影 / 腮红单独调色、调色与质感控制（亮度 / 对比 / 色温 / 饱和度 / 锐化 / 颗粒）、亮眼与立体光影、一键美颜和单图导出。</p>
           </div>
         </div>
         <div class="tl-item next">
           <span class="tl-dot"></span>
           <div class="tl-body">
             <div class="tl-head"><h4>V4 · 第四期</h4><span class="tl-date">计划中</span></div>
-            <p>接入真实人脸检测模型替代近似，让妆容 / 头发在自定义照片上也能精准贴合；尝试 WebGL / 降采样加速与妆容迁移。</p>
+            <p>接入基于深度学习的人脸关键点模型，让侧脸、遮挡与多人照片也能精确定位；尝试 WebGL / 降采样加速与妆容迁移。</p>
           </div>
         </div>
       </div>
@@ -553,8 +615,8 @@ blush = radial(cheek, α)  // 边缘羽化到 0</code></pre>
           <span class="plan-version">V4 · 持续迭代</span>
         </div>
         <ul class="plan-list">
-          <li><span class="tag next">计划</span>接入 MTCNN / RetinaFace，对真实自拍也给出关键点，让妆容 / 头发精准贴合，替代掩膜近似</li>
-          <li><span class="tag next">计划</span>贴纸与穿搭支持双指缩放 / 旋转，导出时保留分层</li>
+          <li><span class="tag next">计划</span>接入 MTCNN / RetinaFace，对侧脸、遮挡与多人照片也给出稳定关键点，替代当前的像素启发式定位</li>
+          <li><span class="tag next">计划</span>贴纸支持双指缩放 / 旋转，导出时保留分层</li>
           <li><span class="tag next">计划</span>WebGL / 降采样加速，让大图也能拖动流畅</li>
           <li><span class="tag next">计划</span>记录每次迭代的参数与耗时，做成学习曲线</li>
         </ul>
