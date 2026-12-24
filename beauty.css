@@ -257,9 +257,10 @@ input[type="range"]::-moz-range-thumb {
   white-space: nowrap;
 }
 
-.swatch.auto {
-  background: linear-gradient(135deg, var(--violet), var(--cyan));
-  color: #fff;
+.swatch.none {
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  color: var(--muted);
   font-size: 0.6rem;
   font-family: var(--mono);
   display: flex;
@@ -267,6 +268,7 @@ input[type="range"]::-moz-range-thumb {
   justify-content: center;
   line-height: 1;
 }
+.swatch.none.active { color: #fff; border-color: #fff; }
 
 .mask-toggle {
   display: inline-flex;
@@ -599,4 +601,89 @@ input[type="range"]::-moz-range-thumb {
   .metric { grid-template-columns: 44px 1fr 46px; }
   .landmark-card { padding: 18px; }
   .mt-row { font-size: 0.72rem; padding: 8px 10px; }
+}
+
+/* ============ 图像工具箱 ============ */
+.tool-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+}
+.tool-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px;
+}
+.tool-wide { grid-column: 1 / -1; }
+.tool-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tool-head h3 { margin: 0; font-size: 1.05rem; }
+.tool-stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 240px;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: var(--bg-soft);
+  overflow: hidden;
+}
+.tool-stage canvas { display: block; max-width: 100%; max-height: 380px; border-radius: 8px; }
+.tool-stage.checker {
+  background-image: conic-gradient(#262b38 25%, #171b24 0 50%, #262b38 0 75%, #171b24 0);
+  background-size: 20px 20px;
+}
+.tool-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.82rem;
+  background: rgba(7, 8, 12, 0.55);
+  backdrop-filter: blur(2px);
+}
+.tool-empty[hidden] { display: none; }
+.tool-row { display: flex; flex-wrap: wrap; gap: 10px; }
+.tool-sliders { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+
+@media (max-width: 860px) {
+  .tool-grid { grid-template-columns: 1fr; }
+  .tool-sliders { grid-template-columns: 1fr; }
+}
+
+/* AI 美妆 */
+.mk-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 420px) 1fr;
+  gap: 24px;
+  align-items: start;
+}
+.mk-box {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  aspect-ratio: 21 / 26;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: #0b0d13;
+}
+.mk-box canvas { display: block; }
+.mk-box video {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+.mk-controls { display: flex; flex-direction: column; gap: 14px; }
+
+@media (max-width: 760px) {
+  .mk-layout { grid-template-columns: 1fr; }
 }

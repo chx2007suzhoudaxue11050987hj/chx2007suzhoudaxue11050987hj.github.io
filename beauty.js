@@ -302,6 +302,38 @@
     return boxBlurMask(m, w, h, 7);
   }
 
+  /* 脸部权重：脸形椭圆羽化 ∩ 肤色掩膜（美白 / 磨皮只作用在这块区域） */
+  function buildFaceMask(g, skin, w, h) {
+    const fm = new Float32Array(w * h);
+    const cx = g.oval.cx, cy = g.oval.cy;
+    const rx = Math.max(g.oval.rx * 1.04, 8);
+    const ry = Math.max(g.oval.ry * 1.02, 8);
+    let sum = 0;
+    for (let y = 0; y < h; y++) {
+      const dy = (y - cy) / ry;
+      for (let x = 0; x < w; x++) {
+        const dx = (x - cx) / rx;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d >= 1) continue;
+        const v = clamp((1 - d) / 0.2, 0, 1) * skin[y * w + x];
+        fm[y * w + x] = v;
+        sum += v;
+      }
+    }
+    /* 极端情况：肤色掩膜没圈到脸，退化为纯椭圆羽化 */
+    if (sum < w * h * 0.008) {
+      for (let y = 0; y < h; y++) {
+        const dy = (y - cy) / ry;
+        for (let x = 0; x < w; x++) {
+          const dx = (x - cx) / rx;
+          const d = Math.sqrt(dx * dx + dy * dy);
+          if (d < 1) fm[y * w + x] = clamp((1 - d) / 0.2, 0, 1);
+        }
+      }
+    }
+    return boxBlurMask(fm, w, h, 2);
+  }
+
   function maskBox(mask, w, h, threshold) {
     let x0 = w, y0 = h, x1 = -1, y1 = -1;
     for (let y = 0; y < h; y++) {
@@ -668,6 +700,52 @@
           r = clamp(r * 0.9 + gray * 0.1, 0, 255);
           g = clamp(g * 0.9 + gray * 0.1, 0, 255);
           b = clamp(b * 0.9 + gray * 0.1 + 6, 0, 255);
+        } else if (name === "creamy") {
+          /* 奶油：抬暗部、暖调、低对比 */
+          r = clamp(r * 0.96 + 16, 0, 255);
+          g = clamp(g * 0.95 + 14, 0, 255);
+          b = clamp(b * 0.93 + 12, 0, 255);
+          gray = 0.299 * r + 0.587 * g + 0.114 * b;
+          r = clamp(r * 0.88 + gray * 0.12 + 4, 0, 255);
+          g = clamp(g * 0.88 + gray * 0.12 + 3, 0, 255);
+          b = clamp(b * 0.88 + gray * 0.12, 0, 255);
+          r = clamp((r - 128) * 0.94 + 128, 0, 255);
+          g = clamp((g - 128) * 0.94 + 128, 0, 255);
+          b = clamp((b - 128) * 0.94 + 128, 0, 255);
+        } else if (name === "morandi") {
+          /* 莫兰迪：低饱和、灰调 */
+          gray = 0.299 * r + 0.587 * g + 0.114 * b;
+          r = clamp(gray + (r - gray) * 0.58 + 8, 0, 255);
+          g = clamp(gray + (g - gray) * 0.58 + 6, 0, 255);
+          b = clamp(gray + (b - gray) * 0.58 + 4, 0, 255);
+          r = clamp((r - 128) * 0.92 + 128, 0, 255);
+          g = clamp((g - 128) * 0.92 + 128, 0, 255);
+          b = clamp((b - 128) * 0.92 + 128, 0, 255);
+        } else if (name === "sunset") {
+          /* 落日：高光偏橙、暗部偏紫 */
+          const u = gray / 255;
+          r = clamp(r + (u - 0.35) * 30, 0, 255);
+          g = clamp(g + (u - 0.5) * 8, 0, 255);
+          b = clamp(b - (u - 0.5) * 26 + (1 - u) * 10, 0, 255);
+        } else if (name === "teal") {
+          /* 青橙：暗部青、亮部橙 */
+          if (gray < 108) {
+            r = clamp(r - 8 + (108 - gray) * 0.06, 0, 255);
+            g = clamp(g + 6, 0, 255);
+            b = clamp(b + 14, 0, 255);
+          } else {
+            r = clamp(r + 14, 0, 255);
+            g = clamp(g + 4, 0, 255);
+            b = clamp(b - 12, 0, 255);
+          }
+        } else if (name === "fade") {
+          /* 褪色：抬黑、降对比、轻微偏品红 */
+          r = clamp(r * 0.8 + 40, 0, 255);
+          g = clamp(g * 0.8 + 36, 0, 255);
+          b = clamp(b * 0.8 + 38, 0, 255);
+          r = clamp((r - 128) * 0.9 + 128 + 4, 0, 255);
+          g = clamp((g - 128) * 0.9 + 128, 0, 255);
+          b = clamp((b - 128) * 0.9 + 128 + 6, 0, 255);
         }
 
         out[i] = px[i] * (1 - k) + r * k;
@@ -703,6 +781,7 @@
     lastResult: null,
     w: 0, h: 0,
     mask: null,
+    faceMask: null,
     cx: 0, cy: 0, R: 0,
     eyes: [],
     geom: null,
@@ -719,8 +798,8 @@
       slim: 0, smallFace: 0, eye: 0, eyeBright: 0,
       bright: 0, contrast: 0, temp: 0, sat: 0, sculpt: 0, sharpen: 0, grain: 0,
       filter: "none", filterStrength: 80,
-      makeup: "none", makeupIntensity: 70,
-      lipColor: "auto", shadowColor: "auto", blushColor: "auto"
+      makeupIntensity: 70,
+      lipColor: "none", shadowColor: "none", blushColor: "none"
     },
     stickers: [],
     selectedSticker: -1
@@ -737,6 +816,7 @@
     LAB.base = data;
     LAB.w = w; LAB.h = h;
     LAB.mask = buildMask(data.data, w, h);
+    LAB.faceMask = null;
 
     const box = maskBox(LAB.mask, w, h, 0.5);
     LAB.cx = (box.x0 + box.x1) / 2;
@@ -746,6 +826,7 @@
     LAB.isTest = !!isTest;
     LAB.geom = computeGeom();
     LAB.eyes = LAB.geom.eyes;
+    LAB.faceMask = buildFaceMask(LAB.geom, LAB.mask, w, h);
 
     /* 瘦脸以识别出的脸轮廓为准，避免脖子把中心拉低 */
     LAB.cx = LAB.geom.cx;
@@ -1021,37 +1102,6 @@
   }
 
   /* ---------- 妆容：全部按识别到的五官坐标落笔 ---------- */
-  const MAKEUP = {
-    nude: { // 伪素颜
-      lip: { color: "#d98a90", alpha: 0.38, gloss: 0.22 },
-      blush: { color: "#f5b5b0", alpha: 0.24 },
-      shadow: { color: "#e8c8c0", alpha: 0.2 },
-      liner: { color: "#2b1a18", alpha: 0.42 },
-      brow: { color: "#3a2418", alpha: 0.28 }
-    },
-    light: { // 淡妆
-      lip: { color: "#c9747c", alpha: 0.55, gloss: 0.3 },
-      blush: { color: "#f2a6a0", alpha: 0.32 },
-      shadow: { color: "#d9a8a0", alpha: 0.3 },
-      liner: { color: "#2b1a18", alpha: 0.65 },
-      brow: { color: "#3a2418", alpha: 0.38 }
-    },
-    y2k: { // 千禧辣妹
-      lip: { color: "#e9358b", alpha: 0.72, gloss: 0.5 },
-      blush: { color: "#ff6fae", alpha: 0.46 },
-      shadow: { color: "#9b5cff", alpha: 0.52 },
-      liner: { color: "#111111", alpha: 0.92, wing: true },
-      brow: { color: "#2a1a14", alpha: 0.52 },
-      gem: true
-    },
-    heavy: { // 浓妆
-      lip: { color: "#7a1020", alpha: 0.82, gloss: 0.2 },
-      blush: { color: "#b03a4a", alpha: 0.52 },
-      shadow: { color: "#2a1a2a", alpha: 0.72 },
-      liner: { color: "#000000", alpha: 1, wing: true },
-      brow: { color: "#1a0f0a", alpha: 0.62 }
-    }
-  };
 
   function hexToRgba(hex, a) {
     const v = hex.replace("#", "");
@@ -1092,19 +1142,15 @@
     const k = LAB.params.makeupIntensity / 100;
     if (k <= 0.01) return;
 
-    const style = MAKEUP[LAB.params.makeup] || null;
-    if (!style && LAB.params.lipColor === "auto" && LAB.params.shadowColor === "auto" && LAB.params.blushColor === "auto") return;
+    const lipColor = LAB.params.lipColor;
+    const shadowColor = LAB.params.shadowColor;
+    const blushColor = LAB.params.blushColor;
+    if (lipColor === "none" && shadowColor === "none" && blushColor === "none") return;
 
-    const parts = {
-      lip: style ? Object.assign({}, style.lip) : null,
-      blush: style ? Object.assign({}, style.blush) : null,
-      shadow: style ? Object.assign({}, style.shadow) : null,
-      liner: style ? Object.assign({}, style.liner) : null,
-      brow: style ? Object.assign({}, style.brow) : null
-    };
-    if (LAB.params.lipColor !== "auto") parts.lip = Object.assign({ alpha: 0.5, gloss: 0.25 }, parts.lip, { color: LAB.params.lipColor });
-    if (LAB.params.shadowColor !== "auto") parts.shadow = Object.assign({ alpha: 0.34 }, parts.shadow, { color: LAB.params.shadowColor });
-    if (LAB.params.blushColor !== "auto") parts.blush = Object.assign({ alpha: 0.32 }, parts.blush, { color: LAB.params.blushColor });
+    const parts = { lip: null, blush: null, shadow: null };
+    if (lipColor !== "none") parts.lip = { color: lipColor, alpha: 0.55, gloss: 0.3 };
+    if (shadowColor !== "none") parts.shadow = { color: shadowColor, alpha: 0.36 };
+    if (blushColor !== "none") parts.blush = { color: blushColor, alpha: 0.34 };
 
     const m = g.mouth;
     ctx.save();
@@ -1166,60 +1212,6 @@
       });
     }
 
-    /* 眼线 + 睫毛：沿上眼睑弧线，可选上扬眼尾 */
-    if (parts.liner) {
-      ctx.globalCompositeOperation = "source-over";
-      ctx.lineCap = "round";
-      g.eyes.forEach(e => {
-        ctx.globalAlpha = parts.liner.alpha * k;
-        ctx.strokeStyle = parts.liner.color;
-        ctx.lineWidth = Math.max(1.2, e.ry * 0.55);
-        ctx.beginPath();
-        ctx.moveTo(e.cx - e.rx * 0.95, e.cy + e.ry * 0.05);
-        ctx.quadraticCurveTo(e.cx - e.rx * 0.1, e.cy - e.ry * 2.1, e.cx + e.rx * 0.86, e.cy - e.ry * 0.2);
-        ctx.stroke();
-        if (parts.liner.wing) {
-          ctx.beginPath();
-          ctx.moveTo(e.cx + e.rx * 0.8, e.cy - e.ry * 0.25);
-          ctx.quadraticCurveTo(e.cx + e.rx * 1.35, e.cy - e.ry * 0.9, e.cx + e.rx * 1.52, e.cy - e.ry * 1.2);
-          ctx.stroke();
-        }
-        ctx.globalAlpha = parts.liner.alpha * k * 0.8;
-        ctx.lineWidth = Math.max(1, e.ry * 0.28);
-        for (let i = 0; i < 4; i++) {
-          const t = 0.34 + i * 0.16;
-          const bx = e.cx - e.rx + t * e.rx * 2;
-          const by = e.cy - e.ry * (0.75 + 0.3 * Math.sin(t * Math.PI));
-          ctx.beginPath();
-          ctx.moveTo(bx, by);
-          ctx.lineTo(bx + e.rx * 0.1, by - e.ry * 0.85);
-          ctx.stroke();
-        }
-      });
-    }
-
-    /* 眉毛：直接盖在识别出的眉位置上 */
-    if (parts.brow) {
-      ctx.globalCompositeOperation = "multiply";
-      ctx.globalAlpha = parts.brow.alpha * k;
-      ctx.fillStyle = parts.brow.color;
-      g.brows.forEach(b => {
-        ctx.beginPath();
-        ctx.ellipse(b.cx, b.cy, b.w / 2, b.h / 2, 0, 0, TAU);
-        ctx.fill();
-      });
-      ctx.globalCompositeOperation = "source-over";
-    }
-
-    /* 千禧辣妹：面贴水钻 */
-    if (style && style.gem) {
-      ctx.globalAlpha = 0.9 * k;
-      ctx.fillStyle = "#ffe66b";
-      const b0 = g.brows[0], b1 = g.brows[1];
-      drawStar(ctx, b0.cx - g.eyeDist * 0.28, b0.cy + g.eyeDist * 0.18, g.eyeDist * 0.18, g.eyeDist * 0.08, 5);
-      drawStar(ctx, b1.cx + g.eyeDist * 0.28, b1.cy + g.eyeDist * 0.18, g.eyeDist * 0.18, g.eyeDist * 0.08, 5);
-      drawStar(ctx, g.cx, m.cy + g.eyeDist * 0.72, g.eyeDist * 0.15, g.eyeDist * 0.07, 5);
-    }
     ctx.restore();
   }
 
@@ -1510,13 +1502,16 @@
       px = eyeWarp(px, w, h, LAB.eyes, (P.eye / 100) * 0.35);
     }
 
-    /* 2. 保边磨皮 */
+    /* 2. 保边磨皮：只混合脸部肤色区域，背景与头发保持原样 */
     if (P.smooth > 0.5) {
       const r = 1 + Math.round((P.smooth / 100) * 3);
       const sigmaR = 12 + P.smooth * 0.28;
       const bil = bilateral(px, w, h, r, sigmaR);
-      const t = (P.smooth / 100) * 0.9;
-      for (let i = 0; i < px.length; i += 4) {
+      const baseT = (P.smooth / 100) * 0.9;
+      const fm = LAB.faceMask;
+      for (let i = 0, q = 0; i < px.length; i += 4, q++) {
+        const t = baseT * (fm ? fm[q] : 1);
+        if (t < 0.001) continue;
         px[i] = px[i] * (1 - t) + bil[i] * t;
         px[i + 1] = px[i + 1] * (1 - t) + bil[i + 1] * t;
         px[i + 2] = px[i + 2] * (1 - t) + bil[i + 2] * t;
@@ -1524,8 +1519,10 @@
       /* 高频回贴：把原图微纹理按比例加回，避免塑料脸 */
       if (P.texture > 0.5) {
         const low = gaussianBlur(LAB.base.data, w, h, 2);
-        const alpha = (P.texture / 100) * 0.5;
-        for (let i = 0; i < px.length; i += 4) {
+        const baseAlpha = (P.texture / 100) * 0.5;
+        for (let i = 0, q = 0; i < px.length; i += 4, q++) {
+          const alpha = baseAlpha * (fm ? fm[q] : 1);
+          if (alpha < 0.001) continue;
           px[i] = clamp(px[i] + alpha * (LAB.base.data[i] - low[i]), 0, 255);
           px[i + 1] = clamp(px[i + 1] + alpha * (LAB.base.data[i + 1] - low[i + 1]), 0, 255);
           px[i + 2] = clamp(px[i + 2] + alpha * (LAB.base.data[i + 2] - low[i + 2]), 0, 255);
@@ -1533,11 +1530,12 @@
       }
     }
 
-    /* 3. 掩膜内美白 */
+    /* 3. 美白：只提亮脸部肤色区域，背景不变 */
     if (P.whiten > 0.5) {
       const a = P.whiten / 100;
+      const fm = LAB.faceMask;
       for (let i = 0, p = 0; i < w * h; i++, p += 4) {
-        const m = mask[i] * a;
+        const m = (fm ? fm[i] : 1) * a;
         if (m < 0.01) continue;
         px[p] = px[p] + (255 - px[p]) * 0.5 * m;
         px[p + 1] = px[p + 1] + (246 - px[p + 1]) * 0.45 * m;
@@ -1678,8 +1676,8 @@
       slim: 12, smallFace: 10, eye: 10, eyeBright: 20,
       bright: 4, contrast: 8, temp: 4, sat: 6, sculpt: 30, sharpen: 12, grain: 6,
       filterStrength: 80, makeupIntensity: 65,
-      filter: "none", makeup: "nude",
-      lipColor: "auto", shadowColor: "auto", blushColor: "auto"
+      filter: "none",
+      lipColor: "#c96a75", shadowColor: "#e0bfa0", blushColor: "#f3a493"
     });
     syncUI();
     processLab();
@@ -1697,8 +1695,6 @@
         if (out) out.textContent = P[id];
       }
     });
-    document.querySelectorAll("#makeupRow .chip").forEach(b =>
-      b.classList.toggle("active", b.getAttribute("data-makeup") === P.makeup));
     document.querySelectorAll("#filterRow .chip").forEach(b =>
       b.classList.toggle("active", b.getAttribute("data-filter") === P.filter));
 
@@ -1800,7 +1796,6 @@
 
     /* 风格滤镜 / 妆容风格 */
     bindChips("filterRow", "filter", v => { LAB.params.filter = v; scheduleLab(); });
-    bindChips("makeupRow", "makeup", v => { LAB.params.makeup = v; renderLab(); });
 
     /* 唇色 / 眼影 / 腮红色板（auto = 跟随妆容风格） */
     const bindSwatches = (rowId, key) => {
@@ -1810,7 +1805,7 @@
         sw.addEventListener("click", () => {
           row.querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
           sw.classList.add("active");
-          LAB.params[key] = sw.getAttribute("data-color") || "auto";
+          LAB.params[key] = sw.getAttribute("data-color") || "none";
           renderLab();
         });
       });
@@ -1868,6 +1863,629 @@
     });
   }
 
+  /* ============================================================
+     图像工具箱：智能抠图 / 证件照 / 拼图
+     ============================================================ */
+
+  const TOOL = {
+    cut: { img: null, tol: 36, bg: "none", w: 0, h: 0, data: null, alpha: null, timer: null },
+    id: { img: null, w: 295, h: 413, bg: "#ffffff" },
+    col: { imgs: [], layout: "auto", gap: 8, radius: 10 }
+  };
+
+  function loadImageFile(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("image decode failed")); };
+      img.src = url;
+    });
+  }
+
+  function downloadCanvas(cv, name) {
+    const a = document.createElement("a");
+    a.download = name;
+    a.href = cv.toDataURL("image/png");
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  function setToolEmpty(id, empty) {
+    const el = document.getElementById(id);
+    if (el) el.hidden = !empty;
+  }
+
+  function roundRectPath(ctx, x, y, w, h, r) {
+    r = Math.max(0, Math.min(r, w / 2, h / 2));
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawCover(ctx, img, x, y, w, h, radius) {
+    const ir = img.width / img.height;
+    const br = w / h;
+    let sw = img.width, sh = img.height, sx = 0, sy = 0;
+    if (ir > br) { sw = img.height * br; sx = (img.width - sw) / 2; }
+    else { sh = img.width / br; sy = (img.height - sh) / 2; }
+    ctx.save();
+    if (radius > 0) {
+      ctx.beginPath();
+      roundRectPath(ctx, x, y, w, h, radius);
+      ctx.clip();
+    }
+    ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+    ctx.restore();
+  }
+
+  /* 从四条边取背景颜色样本（16 级量化后聚类） */
+  function bgSamples(data, w, h) {
+    const counts = new Map();
+    const ring = Math.max(2, Math.round(Math.min(w, h) * 0.02));
+    const add = (x, y) => {
+      const p = (y * w + x) * 4;
+      const key = ((data[p] >> 4) << 8) | ((data[p + 1] >> 4) << 4) | (data[p + 2] >> 4);
+      let e = counts.get(key);
+      if (!e) { e = { n: 0, r: 0, g: 0, b: 0 }; counts.set(key, e); }
+      e.n++; e.r += data[p]; e.g += data[p + 1]; e.b += data[p + 2];
+    };
+    for (let x = 0; x < w; x++) {
+      for (let k = 0; k < ring; k++) add(x, k);
+    }
+    const sideEnd = Math.round(h * 0.82);
+    for (let y = 0; y < sideEnd; y++) {
+      for (let k = 0; k < ring; k++) { add(k, y); add(w - 1 - k, y); }
+    }
+    /* 底边只取两角，避免人像的脖子 / 肩膀把肤色当成背景 */
+    const corner = Math.max(ring, Math.round(w * 0.12));
+    for (let x = 0; x < corner; x++) {
+      for (let k = 0; k < ring; k++) { add(x, h - 1 - k); add(w - 1 - x, h - 1 - k); }
+    }
+    const list = Array.from(counts.values())
+      .map(e => ({ r: e.r / e.n, g: e.g / e.n, b: e.b / e.n, n: e.n }))
+      .sort((a, b) => b.n - a.n);
+    const total = list.reduce((s, e) => s + e.n, 0);
+    const top = list.filter((e, i) => i < 8 && e.n > total * 0.008);
+    return top.length ? top : list.slice(0, 1);
+  }
+
+  /* 抠图：颜色距离 + 从边界开始的连通域生长，最后羽化 alpha */
+  function cutoutAlpha(data, w, h, tol) {
+    const clusters = bgSamples(data, w, h);
+    const t2 = tol * tol * 3;
+    const bg = new Uint8Array(w * h);
+    for (let i = 0, p = 0; i < w * h; i++, p += 4) {
+      const r = data[p], g = data[p + 1], b = data[p + 2];
+      let best = 1e9;
+      for (let c = 0; c < clusters.length; c++) {
+        const cl = clusters[c];
+        const dr = r - cl.r, dg = g - cl.g, db = b - cl.b;
+        const d = dr * dr + dg * dg + db * db;
+        if (d < best) best = d;
+      }
+      if (best <= t2) bg[i] = 1;
+    }
+
+    const remove = new Uint8Array(w * h);
+    const stack = [];
+    const push = (x, y) => {
+      if (x < 0 || y < 0 || x >= w || y >= h) return;
+      const j = y * w + x;
+      if (bg[j] && !remove[j]) { remove[j] = 1; stack.push(j); }
+    };
+    for (let x = 0; x < w; x++) { push(x, 0); push(x, h - 1); }
+    for (let y = 0; y < h; y++) { push(0, y); push(w - 1, y); }
+    while (stack.length) {
+      const idx = stack.pop();
+      const x = idx % w, y = (idx / w) | 0;
+      push(x - 1, y); push(x + 1, y); push(x, y - 1); push(x, y + 1);
+    }
+
+    const alpha = new Float32Array(w * h);
+    let removed = 0;
+    for (let i = 0; i < w * h; i++) {
+      if (remove[i]) removed++;
+      else alpha[i] = 1;
+    }
+    return { alpha: boxBlurMask(alpha, w, h, 1), ratio: removed / (w * h) };
+  }
+
+  function renderCut() {
+    const st = TOOL.cut;
+    if (!st.data) return;
+    const cv = $("cutCanvas");
+    const ctx = cv.getContext("2d");
+    cv.width = st.w;
+    cv.height = st.h;
+    const src = new ImageData(new Uint8ClampedArray(st.data), st.w, st.h);
+    for (let i = 0; i < st.alpha.length; i++) src.data[i * 4 + 3] = Math.round(st.alpha[i] * 255);
+    const off = document.createElement("canvas");
+    off.width = st.w;
+    off.height = st.h;
+    off.getContext("2d").putImageData(src, 0, 0);
+    ctx.clearRect(0, 0, st.w, st.h);
+    if (st.bg !== "none") {
+      ctx.fillStyle = st.bg;
+      ctx.fillRect(0, 0, st.w, st.h);
+    }
+    ctx.drawImage(off, 0, 0);
+  }
+
+  function prepareCut(img) {
+    const st = TOOL.cut;
+    const scale = Math.min(1, 600 / Math.max(img.width, img.height));
+    st.w = Math.max(1, Math.round(img.width * scale));
+    st.h = Math.max(1, Math.round(img.height * scale));
+    const cv = $("cutCanvas");
+    cv.width = st.w;
+    cv.height = st.h;
+    const ctx = cv.getContext("2d");
+    ctx.drawImage(img, 0, 0, st.w, st.h);
+    st.data = ctx.getImageData(0, 0, st.w, st.h).data;
+    const res = cutoutAlpha(st.data, st.w, st.h, st.tol);
+    st.alpha = res.alpha;
+    setToolEmpty("cutEmpty", false);
+    renderCut();
+  }
+
+  /* 证件照：用五官几何把头部放到标准位置，再换底色 */
+  function renderIdPhoto() {
+    const st = TOOL.id;
+    const cv = $("idCanvas");
+    const ctx = cv.getContext("2d");
+    cv.width = st.w;
+    cv.height = st.h;
+    ctx.fillStyle = st.bg;
+    ctx.fillRect(0, 0, st.w, st.h);
+    if (!st.img) return;
+
+    const sw = Math.min(560, st.img.width);
+    const sh = Math.max(1, Math.round(st.img.height * sw / st.img.width));
+    const tmp = document.createElement("canvas");
+    tmp.width = sw;
+    tmp.height = sh;
+    const tctx = tmp.getContext("2d");
+    tctx.drawImage(st.img, 0, 0, sw, sh);
+    const data = tctx.getImageData(0, 0, sw, sh).data;
+    const mask = buildMask(data, sw, sh);
+    const g = detectPhotoGeom(data, mask, sw, sh);
+
+    const faceH = Math.max(30, g.faceBottom - g.faceTop);
+    const headTop = g.faceTop - faceH * 0.34;
+    const headH = (g.faceBottom - headTop) * 1.16;
+    const k = (st.h * 0.7) / headH;
+    const dw = sw * k, dh = sh * k;
+    const dx = st.w / 2 - g.cx * k;
+    const dy = st.h * 0.44 - ((headTop + g.faceBottom) / 2) * k;
+
+    const cut = cutoutAlpha(data, sw, sh, 42);
+    if (cut.ratio > 0.03 && cut.ratio < 0.92) {
+      const lay = document.createElement("canvas");
+      lay.width = sw;
+      lay.height = sh;
+      const lctx = lay.getContext("2d");
+      const buf = lctx.createImageData(sw, sh);
+      buf.data.set(data);
+      for (let i = 0; i < cut.alpha.length; i++) buf.data[i * 4 + 3] = Math.round(cut.alpha[i] * 255);
+      lctx.putImageData(buf, 0, 0);
+      ctx.drawImage(lay, 0, 0, sw, sh, dx, dy, dw, dh);
+    } else {
+      ctx.drawImage(st.img, dx, dy, dw, dh);
+    }
+    setToolEmpty("idEmpty", false);
+  }
+
+  /* 拼图：按布局切格，每张图居中裁切填满 */
+  function renderCollage() {
+    const st = TOOL.col;
+    const cv = $("colCanvas");
+    const ctx = cv.getContext("2d");
+    const n = st.imgs.length;
+    setToolEmpty("colEmpty", n === 0);
+    if (!n) {
+      cv.width = 600;
+      cv.height = 600;
+      ctx.clearRect(0, 0, 600, 600);
+      return;
+    }
+
+    let layout = st.layout;
+    if (layout === "auto") {
+      layout = n <= 2 ? "h" : n === 3 ? "v" : n === 4 ? "grid2" : "grid3";
+    }
+
+    let cols, rows, W, H;
+    if (layout === "h" && n <= 4) {
+      cols = n; rows = 1; W = 1200; H = 800;
+    } else if (layout === "v") {
+      cols = 1; rows = n; W = 800; H = 1200;
+    } else if (layout === "grid2") {
+      cols = 2; rows = 2; W = 1000; H = 1000;
+    } else {
+      cols = 3;
+      rows = Math.ceil(n / 3);
+      W = 1080;
+      H = Math.round(1080 * rows / 3);
+    }
+
+    cv.width = W;
+    cv.height = H;
+    ctx.fillStyle = "#0b0d13";
+    ctx.fillRect(0, 0, W, H);
+
+    const gap = st.gap;
+    const cw = (W - gap * (cols + 1)) / cols;
+    const ch = (H - gap * (rows + 1)) / rows;
+    st.imgs.forEach((img, i) => {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      drawCover(ctx, img, gap + c * (cw + gap), gap + r * (ch + gap), cw, ch, st.radius);
+    });
+  }
+
+  function updateColCount() {
+    const n = TOOL.col.imgs.length;
+    $("colCount").textContent = n
+      ? "已选 " + n + " 张，同一张图会自动居中裁切填满格子。"
+      : "已选 0 张，最多 9 张，添加后自动拼贴。";
+  }
+
+  /* ---------- AI 美妆：OpenMakeupSDK（MediaPipe FaceMesh + WebGL） ---------- */
+  const MK_CDN = "https://fastly.jsdelivr.net/npm";
+  const MK_SDK_URL = MK_CDN + "/open-makeup-sdk@0.1.0/src/index.js";
+  const MK_ASSETS = MK_CDN + "/open-makeup-sdk@0.1.0/assets";
+  const MK_MP_BASE = MK_CDN + "/@mediapipe/face_mesh@0.4.1633559619";
+
+  const MKSDK = {
+    loading: null, mk: null, video: null, canvas: null, src: null, srcCtx: null,
+    stream: null, img: null, cat: "lipstick", want: false, drawTimer: null
+  };
+
+  const MK_COLORS = {
+    lipstick: [["玫瑰", "#c96a75"], ["正红", "#d02b3f"], ["豆沙", "#b97a72"], ["蜜桃", "#e58f86"], ["莓果", "#8e2748"]],
+    eyeshadow: [["大地", "#b9835f"], ["香槟", "#e0bfa0"], ["粉调", "#d98fa3"], ["紫调", "#8f6fb5"], ["蓝灰", "#6c7f99"]],
+    blush: [["蜜桃", "#f3a493"], ["玫瑰", "#e07a86"], ["奶杏", "#f0b790"], ["紫霞", "#c08ad0"]],
+    eyeliner: [["黑色", "#111111"], ["深棕", "#4a3226"]],
+    mascara: [["黑色", "#111111"], ["深棕", "#4a3226"]]
+  };
+
+  function setMkHint(text) {
+    const el = $("mkHint");
+    if (el) el.textContent = text;
+  }
+
+  function loadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+      const s = document.createElement("script");
+      s.src = src;
+      s.crossOrigin = "anonymous";
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error("MediaPipe 脚本加载失败"));
+      document.head.appendChild(s);
+    });
+  }
+
+  function waitFor(fn, timeout) {
+    return new Promise((resolve, reject) => {
+      const t0 = performance.now();
+      const tick = () => {
+        if (fn()) return resolve();
+        if (performance.now() - t0 > timeout) return reject(new Error("模型材质加载超时"));
+        setTimeout(tick, 120);
+      };
+      tick();
+    });
+  }
+
+  /* 静态照片伪装成摄像头：把源画布 captureStream 接到 video */
+  class PhotoCamera {
+    constructor(video, opts) {
+      this.video = video;
+      this.opts = opts;
+      this.on = false;
+    }
+    async start() {
+      this.on = true;
+      const loop = async () => {
+        if (!this.on) return;
+        try {
+          if (this.video.readyState >= 2) await this.opts.onFrame();
+        } catch (err) { /* 单帧失败不打断循环 */ }
+        requestAnimationFrame(loop);
+      };
+      loop();
+    }
+    stop() { this.on = false; }
+  }
+
+  function ensureMakeupSDK() {
+    if (MKSDK.loading) return MKSDK.loading;
+    MKSDK.loading = (async () => {
+      setMkHint("正在加载 MediaPipe 模型（约 10 MB）…");
+      if (!window.FaceMesh) await loadScriptOnce(MK_MP_BASE + "/face_mesh.js");
+      window.Camera = PhotoCamera;
+      const { OpenMakeup } = await import(MK_SDK_URL);
+      const mk = new OpenMakeup({
+        video: MKSDK.video,
+        renderCanvas: MKSDK.canvas,
+        assetsBaseUrl: MK_ASSETS,
+        mediapipeBaseUrl: MK_MP_BASE
+      });
+      await mk.init();
+      await waitFor(() => mk.engine && mk.engine.lipsMat && mk.engine.blushMat && mk.engine.eyeShadowMat, 12000);
+      /* 在 SDK 渲染回调里直接取 WebGL 画布，避免透明缓冲区导出空白 */
+      const fm = mk.engine._faceMesh;
+      const orig = mk.engine._onResults;
+      fm.onResults(res => {
+        orig(res);
+        if (MKSDK.want && res.multiFaceLandmarks && res.multiFaceLandmarks.length) {
+          MKSDK.want = false;
+          const a = document.createElement("a");
+          a.download = "makeup.png";
+          a.href = MKSDK.canvas.toDataURL("image/png");
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setMkHint("已导出带妆照。");
+        }
+      });
+      MKSDK.mk = mk;
+      setMkHint("模型已就绪，选一个颜色开始上妆。");
+      return mk;
+    })().catch(err => {
+      MKSDK.loading = null;
+      setMkHint("模型加载失败：" + err.message + "，请检查网络后重试。");
+      throw err;
+    });
+    return MKSDK.loading;
+  }
+
+  function drawMakeupSource() {
+    if (!MKSDK.img || !MKSDK.srcCtx) return;
+    const W = 420, H = 520;
+    const img = MKSDK.img;
+    const s = Math.max(W / img.width, H / img.height);
+    const w = img.width * s, h = img.height * s;
+    MKSDK.srcCtx.clearRect(0, 0, W, H);
+    MKSDK.srcCtx.drawImage(img, (W - w) / 2, (H - h) / 2, w, h);
+  }
+
+  async function prepareMakeupPhoto(img) {
+    MKSDK.img = img;
+    if (!MKSDK.src) {
+      MKSDK.src = document.createElement("canvas");
+      MKSDK.src.width = 420;
+      MKSDK.src.height = 520;
+      MKSDK.src.style.display = "none";
+      document.body.appendChild(MKSDK.src);
+      MKSDK.srcCtx = MKSDK.src.getContext("2d");
+    }
+    drawMakeupSource();
+    if (!MKSDK.drawTimer) {
+      MKSDK.drawTimer = setInterval(drawMakeupSource, 180);
+    }
+    setToolEmpty("mkEmpty", false);
+    if (!MKSDK.stream) {
+      MKSDK.stream = MKSDK.src.captureStream(15);
+      MKSDK.video.srcObject = MKSDK.stream;
+      await MKSDK.video.play();
+    }
+    try {
+      await ensureMakeupSDK();
+    } catch (err) { /* 提示已在 ensure 里给出 */ }
+  }
+
+  function renderMkColors() {
+    const row = $("mkColorRow");
+    if (!row) return;
+    row.innerHTML = "";
+    const none = document.createElement("button");
+    none.type = "button";
+    none.className = "swatch none active";
+    none.textContent = "无";
+    none.setAttribute("data-color", "none");
+    none.setAttribute("aria-label", "清除这个部位");
+    row.appendChild(none);
+    (MK_COLORS[MKSDK.cat] || []).forEach(pair => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "swatch";
+      b.style.setProperty("--c", pair[1]);
+      b.setAttribute("data-color", pair[1]);
+      b.setAttribute("aria-label", pair[0]);
+      row.appendChild(b);
+    });
+  }
+
+  function initMakeupTool() {
+    if (!$("mkInput")) return;
+    MKSDK.video = $("mkVideo");
+    MKSDK.canvas = $("mkCanvas");
+    renderMkColors();
+
+    $("mkInput").addEventListener("change", async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      try {
+        await prepareMakeupPhoto(await loadImageFile(f));
+      } catch (err) {
+        setMkHint("图片读取失败，请换一张 JPG / PNG 试试。");
+      }
+    });
+
+    $("mkCatRow").querySelectorAll(".chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        $("mkCatRow").querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+        chip.classList.add("active");
+        MKSDK.cat = chip.getAttribute("data-cat") || "lipstick";
+        renderMkColors();
+      });
+    });
+
+    $("mkColorRow").addEventListener("click", async e => {
+      const b = e.target.closest(".swatch");
+      if (!b) return;
+      if (!MKSDK.img) { setMkHint("请先上传一张正脸照片。"); return; }
+      $("mkColorRow").querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
+      b.classList.add("active");
+      const color = b.getAttribute("data-color");
+      const finish = MKSDK.cat === "lipstick" ? "glossy" : MKSDK.cat === "eyeshadow" ? "shimmer" : "matte";
+      try {
+        const mk = await ensureMakeupSDK();
+        if (color === "none") {
+          mk.clear(MKSDK.cat);
+          setMkHint("已清除这个部位。");
+        } else {
+          await mk.apply(MKSDK.cat, { color, finish });
+          setMkHint("已上妆，稍等片刻看效果。");
+        }
+      } catch (err) {
+        setMkHint("上妆失败：" + err.message);
+      }
+    });
+
+    $("mkSave").addEventListener("click", () => {
+      if (!MKSDK.img || !MKSDK.mk) { setMkHint("请先上传照片并等待模型就绪。"); return; }
+      MKSDK.want = true;
+      setMkHint("正在生成带妆照…");
+      setTimeout(() => {
+        if (MKSDK.want) {
+          MKSDK.want = false;
+          setMkHint("没有检测到人脸，请换一张正脸、无遮挡的照片。");
+        }
+      }, 4000);
+    });
+  }
+
+  function initTools() {
+    if (!$("cutInput")) return;
+    initMakeupTool();
+
+    /* 抠图 */
+    $("cutInput").addEventListener("change", async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      try {
+        prepareCut(await loadImageFile(f));
+      } catch (err) {
+        alert("图片读取失败，请换一张 JPG / PNG 试试。");
+      }
+    });
+
+    $("cutTol").addEventListener("input", e => {
+      const v = +e.target.value;
+      $("cutTolOut").textContent = v;
+      TOOL.cut.tol = v;
+      if (!TOOL.cut.data) return;
+      clearTimeout(TOOL.cut.timer);
+      TOOL.cut.timer = setTimeout(() => {
+        TOOL.cut.alpha = cutoutAlpha(TOOL.cut.data, TOOL.cut.w, TOOL.cut.h, v).alpha;
+        renderCut();
+      }, 120);
+    });
+
+    const bindToolSwatches = (rowId, group, after) => {
+      const row = document.getElementById(rowId);
+      if (!row) return;
+      row.querySelectorAll(".swatch").forEach(sw => {
+        sw.addEventListener("click", () => {
+          row.querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
+          sw.classList.add("active");
+          TOOL[group].bg = sw.getAttribute("data-bg") || "none";
+          after();
+        });
+      });
+    };
+    bindToolSwatches("cutBgRow", "cut", renderCut);
+
+    $("cutSave").addEventListener("click", () => {
+      if (!TOOL.cut.data) { alert("请先上传一张图片。"); return; }
+      downloadCanvas($("cutCanvas"), "cutout.png");
+    });
+
+    /* 证件照 */
+    $("idInput").addEventListener("change", async e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      try {
+        TOOL.id.img = await loadImageFile(f);
+        renderIdPhoto();
+      } catch (err) {
+        alert("图片读取失败，请换一张 JPG / PNG 试试。");
+      }
+    });
+
+    $("idSizeRow").querySelectorAll(".chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        $("idSizeRow").querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+        chip.classList.add("active");
+        TOOL.id.w = +chip.getAttribute("data-w");
+        TOOL.id.h = +chip.getAttribute("data-h");
+        renderIdPhoto();
+      });
+    });
+    bindToolSwatches("idBgRow", "id", renderIdPhoto);
+
+    $("idSave").addEventListener("click", () => {
+      if (!TOOL.id.img) { alert("请先上传一张正脸照片。"); return; }
+      downloadCanvas($("idCanvas"), "id-photo.png");
+    });
+
+    /* 拼图 */
+    $("colInput").addEventListener("change", async e => {
+      const files = Array.from(e.target.files || []).slice(0, 9 - TOOL.col.imgs.length);
+      e.target.value = "";
+      if (!files.length) return;
+      try {
+        const imgs = await Promise.all(files.map(loadImageFile));
+        TOOL.col.imgs.push(...imgs);
+        updateColCount();
+        renderCollage();
+      } catch (err) {
+        alert("有图片读取失败，请换 JPG / PNG 再试。");
+      }
+    });
+
+    $("colLayoutRow").querySelectorAll(".chip").forEach(chip => {
+      chip.addEventListener("click", () => {
+        $("colLayoutRow").querySelectorAll(".chip").forEach(c => c.classList.remove("active"));
+        chip.classList.add("active");
+        TOOL.col.layout = chip.getAttribute("data-layout") || "auto";
+        renderCollage();
+      });
+    });
+
+    $("colGap").addEventListener("input", e => {
+      TOOL.col.gap = +e.target.value;
+      $("colGapOut").textContent = e.target.value;
+      renderCollage();
+    });
+    $("colRadius").addEventListener("input", e => {
+      TOOL.col.radius = +e.target.value;
+      $("colRadiusOut").textContent = e.target.value;
+      renderCollage();
+    });
+
+    $("colClear").addEventListener("click", () => {
+      TOOL.col.imgs = [];
+      updateColCount();
+      renderCollage();
+    });
+
+    $("colSave").addEventListener("click", () => {
+      if (!TOOL.col.imgs.length) { alert("请先添加图片。"); return; }
+      downloadCanvas($("colCanvas"), "collage.png");
+    });
+  }
+
   function init() {
     patch = makeSkinPatch(360);
     renderCompare();
@@ -1880,6 +2498,7 @@
     bindUI();
     bindDivider();
     bindNav();
+    initTools();
     $("year").textContent = new Date().getFullYear();
 
     const io = new IntersectionObserver(

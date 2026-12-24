@@ -4,7 +4,15 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>常欢笑 · AI 美颜实验室</title>
-  <meta name="description" content="作业 03：拆解 AI 美颜的流水线。先自动识别眉、眼、鼻、唇，再做保边磨皮、肤色掩膜、美白、瘦脸与分区上妆，所有参数可调并实时预览。">
+  <meta name="description" content="作业 03：拆解 AI 美颜的流水线。先自动识别眉、眼、鼻、唇，再做保边磨皮、肤色掩膜、美白、瘦脸与分区上妆；附带智能抠图、证件照和拼图工具。">
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://fastly.jsdelivr.net/npm/three@0.184.0/build/three.module.js",
+      "three/examples/jsm/": "https://fastly.jsdelivr.net/npm/three@0.184.0/examples/jsm/"
+    }
+  }
+  </script>
   <meta name="theme-color" content="#07080c">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="beauty.css">
@@ -24,6 +32,7 @@
         <a href="#landmark">关键点</a>
         <a href="#smoothCompare">磨皮对比</a>
         <a href="#lab">自拍实验室</a>
+        <a href="#tools">工具箱</a>
         <a href="#math">算法拆解</a>
         <a href="#learn">迭代记录</a>
         <a href="index.html#contact" class="nav-cta">联系我</a>
@@ -119,7 +128,7 @@
         <article class="card step-item reveal">
           <span class="step-no">04</span>
           <h3>上妆与调色</h3>
-          <p>先从像素里找出眉、眼、鼻、唇，再在肤色区域内提亮、压黄、统一色温；口红、眼影、腮红沿五官形状各走各的掩膜，边界干净不串色。</p>
+          <p>先从像素里找出眉、眼、鼻、唇，再在脸部肤色区域内提亮、压黄、统一色温；口红、眼影、腮红沿五官形状各走各的掩膜，边界干净不串色。</p>
           <span class="tag ok">本页：五官定位 + 分区上妆</span>
         </article>
         <article class="card step-item reveal">
@@ -276,12 +285,12 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
             <div class="ctrl">
               <div class="ctrl-head"><span>磨皮</span><output id="smoothOut">40</output></div>
               <input id="smooth" type="range" min="0" max="100" step="1" value="40" aria-label="磨皮强度">
-              <p class="ctrl-hint">双边滤波半径随强度增大；边缘不会被一起抹掉。</p>
+              <p class="ctrl-hint">双边滤波只作用在识别到的脸部肤色上，背景和头发不会被动到。</p>
             </div>
             <div class="ctrl">
               <div class="ctrl-head"><span>美白</span><output id="whitenOut">25</output></div>
               <input id="whiten" type="range" min="0" max="100" step="1" value="25" aria-label="美白强度">
-              <p class="ctrl-hint">只在肤色掩膜内提亮，头发和眼眶保持原样。</p>
+              <p class="ctrl-hint">只在识别出的脸部范围内提亮，背景、衣服和头发保持原色。</p>
             </div>
             <div class="ctrl">
               <div class="ctrl-head"><span>保留肤质</span><output id="textureOut">30</output></div>
@@ -357,6 +366,11 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
               <button class="chip" data-filter="japanese" type="button">日系清透</button>
               <button class="chip" data-filter="hk" type="button">港风</button>
               <button class="chip" data-filter="cool" type="button">冷白皮</button>
+              <button class="chip" data-filter="creamy" type="button">奶油</button>
+              <button class="chip" data-filter="morandi" type="button">莫兰迪</button>
+              <button class="chip" data-filter="sunset" type="button">落日</button>
+              <button class="chip" data-filter="teal" type="button">青橙</button>
+              <button class="chip" data-filter="fade" type="button">褪色</button>
             </div>
             <div class="ctrl">
               <div class="ctrl-head"><span>滤镜强度</span><output id="filterStrengthOut">80</output></div>
@@ -365,22 +379,15 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
           </div>
 
           <div class="play-group">
-            <p class="mini-label">妆容风格 <span class="tag ok">先识别五官再上妆</span></p>
-            <div class="chip-row" id="makeupRow">
-              <button class="chip active" data-makeup="none" type="button">无</button>
-              <button class="chip" data-makeup="nude" type="button">伪素颜</button>
-              <button class="chip" data-makeup="light" type="button">淡妆</button>
-              <button class="chip" data-makeup="y2k" type="button">千禧辣妹</button>
-              <button class="chip" data-makeup="heavy" type="button">浓妆</button>
-            </div>
+            <p class="mini-label">妆容 <span class="tag ok">按五官位置手动上妆</span></p>
             <div class="ctrl">
               <div class="ctrl-head"><span>妆容浓度</span><output id="makeupIntensityOut">70</output></div>
               <input id="makeupIntensity" type="range" min="0" max="100" step="1" value="70" aria-label="妆容浓度">
-              <p class="ctrl-hint">浓度同时作用于唇、眼影、腮红与眉色，方便对比“有妆 / 无妆”。</p>
+              <p class="ctrl-hint">浓度作用于唇色、眼影与腮红；三者都选“无”时不上妆。需要更真实的妆效，可到下方「AI 美妆 · OpenMakeupSDK」上传照片试妆。</p>
             </div>
             <p class="mini-label" style="margin-top:16px">唇色</p>
             <div class="swatch-row" id="lipRow">
-              <button class="swatch auto active" data-color="auto" type="button" aria-label="自动唇色">A</button>
+              <button class="swatch none active" data-color="none" type="button" aria-label="不上唇色">无</button>
               <button class="swatch" data-color="#c96a75" type="button" style="--c:#c96a75" aria-label="玫瑰豆沙"></button>
               <button class="swatch" data-color="#d02b3f" type="button" style="--c:#d02b3f" aria-label="正红"></button>
               <button class="swatch" data-color="#b97a72" type="button" style="--c:#b97a72" aria-label="奶茶裸棕"></button>
@@ -390,7 +397,7 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
             </div>
             <p class="mini-label" style="margin-top:14px">眼影</p>
             <div class="swatch-row" id="shadowRow">
-              <button class="swatch auto active" data-color="auto" type="button" aria-label="自动眼影">A</button>
+              <button class="swatch none active" data-color="none" type="button" aria-label="不上眼影">无</button>
               <button class="swatch" data-color="#b9835f" type="button" style="--c:#b9835f" aria-label="大地"></button>
               <button class="swatch" data-color="#e0bfa0" type="button" style="--c:#e0bfa0" aria-label="香槟"></button>
               <button class="swatch" data-color="#d98fa3" type="button" style="--c:#d98fa3" aria-label="粉调"></button>
@@ -399,7 +406,7 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
             </div>
             <p class="mini-label" style="margin-top:14px">腮红</p>
             <div class="swatch-row" id="blushRow">
-              <button class="swatch auto active" data-color="auto" type="button" aria-label="自动腮红">A</button>
+              <button class="swatch none active" data-color="none" type="button" aria-label="不上腮红">无</button>
               <button class="swatch" data-color="#f3a493" type="button" style="--c:#f3a493" aria-label="蜜桃"></button>
               <button class="swatch" data-color="#e07a86" type="button" style="--c:#e07a86" aria-label="玫瑰"></button>
               <button class="swatch" data-color="#f0b790" type="button" style="--c:#f0b790" aria-label="奶杏"></button>
@@ -457,10 +464,154 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
       </div>
     </section>
 
+    <!-- ============ 图像工具箱 ============ -->
+    <section id="tools" class="section">
+      <div class="section-head reveal">
+        <p class="kicker">05 / TOOLBOX</p>
+        <h2>抠图、证件照、拼图</h2>
+        <p class="sub">
+          AI 美妆基于开源的 OpenMakeupSDK（MediaPipe 468 点 + WebGL 着色器），另有智能抠图、证件照、拼图三个本地小工具，
+          所有处理都在浏览器里完成，图片不会上传到服务器。
+        </p>
+      </div>
+
+      <div class="tool-grid">
+        <article class="card tool-card tool-wide reveal" id="aiMakeup">
+          <div class="tool-head">
+            <h3>AI 美妆 · OpenMakeupSDK</h3>
+            <span class="tag ok">MediaPipe 468 点</span>
+          </div>
+          <div class="mk-layout">
+            <div class="mk-box" id="mkBox">
+              <video id="mkVideo" playsinline muted></video>
+              <canvas id="mkCanvas"></canvas>
+              <p class="tool-empty" id="mkEmpty">上传一张正脸照片开始试妆</p>
+            </div>
+            <div class="mk-controls">
+              <div class="tool-row">
+                <label class="btn btn-ghost btn-file">
+                  上传照片
+                  <input type="file" id="mkInput" accept="image/*" hidden>
+                </label>
+                <button class="btn btn-primary" id="mkSave" type="button">下载带妆照</button>
+              </div>
+              <div class="chip-row" id="mkCatRow">
+                <button class="chip active" data-cat="lipstick" type="button">口红</button>
+                <button class="chip" data-cat="eyeshadow" type="button">眼影</button>
+                <button class="chip" data-cat="blush" type="button">腮红</button>
+                <button class="chip" data-cat="eyeliner" type="button">眼线</button>
+                <button class="chip" data-cat="mascara" type="button">睫毛</button>
+              </div>
+              <div class="swatch-row" id="mkColorRow"></div>
+              <p class="ctrl-hint" id="mkHint">首次使用会下载约 10 MB 的 MediaPipe 模型；照片不会上传到服务器。</p>
+            </div>
+          </div>
+        </article>
+        <article class="card tool-card reveal">
+          <div class="tool-head">
+            <h3>AI 智能抠图</h3>
+            <span class="tag ok">边缘色 + 连通域</span>
+          </div>
+          <div class="tool-stage checker">
+            <canvas id="cutCanvas" width="420" height="320"></canvas>
+            <p class="tool-empty" id="cutEmpty">上传一张背景比较干净的照片</p>
+          </div>
+          <div class="tool-row">
+            <label class="btn btn-ghost btn-file">
+              上传图片
+              <input type="file" id="cutInput" accept="image/*" hidden>
+            </label>
+            <button class="btn btn-primary" id="cutSave" type="button">下载 PNG</button>
+          </div>
+          <div class="ctrl">
+            <div class="ctrl-head"><span>抠图容差</span><output id="cutTolOut">36</output></div>
+            <input id="cutTol" type="range" min="10" max="90" step="1" value="36" aria-label="抠图容差">
+          </div>
+          <p class="mini-label">背景色</p>
+          <div class="swatch-row" id="cutBgRow">
+            <button class="swatch none active" data-bg="none" type="button" aria-label="透明背景">透明</button>
+            <button class="swatch" data-bg="#ffffff" type="button" style="--c:#ffffff" aria-label="白色"></button>
+            <button class="swatch" data-bg="#d92b2b" type="button" style="--c:#d92b2b" aria-label="红色"></button>
+            <button class="swatch" data-bg="#2f6bff" type="button" style="--c:#2f6bff" aria-label="蓝色"></button>
+            <button class="swatch" data-bg="#111827" type="button" style="--c:#111827" aria-label="深色"></button>
+          </div>
+          <p class="ctrl-hint">算法取四边颜色作为背景样本，再沿边界做连通域生长；纯色、渐变简单的背景效果最好。</p>
+        </article>
+
+        <article class="card tool-card reveal">
+          <div class="tool-head">
+            <h3>证件照制作</h3>
+            <span class="tag">一寸 / 二寸</span>
+          </div>
+          <div class="tool-stage">
+            <canvas id="idCanvas" width="295" height="413"></canvas>
+            <p class="tool-empty" id="idEmpty">上传正脸照片，自动裁切排版</p>
+          </div>
+          <div class="tool-row">
+            <label class="btn btn-ghost btn-file">
+              上传照片
+              <input type="file" id="idInput" accept="image/*" hidden>
+            </label>
+            <button class="btn btn-primary" id="idSave" type="button">下载证件照</button>
+          </div>
+          <div class="chip-row" id="idSizeRow">
+            <button class="chip active" data-w="295" data-h="413" type="button">一寸</button>
+            <button class="chip" data-w="413" data-h="579" type="button">二寸</button>
+            <button class="chip" data-w="413" data-h="531" type="button">小二寸</button>
+          </div>
+          <p class="mini-label">底色</p>
+          <div class="swatch-row" id="idBgRow">
+            <button class="swatch active" data-bg="#ffffff" type="button" style="--c:#ffffff" aria-label="白底"></button>
+            <button class="swatch" data-bg="#2f6bff" type="button" style="--c:#2f6bff" aria-label="蓝底"></button>
+            <button class="swatch" data-bg="#d92b2b" type="button" style="--c:#d92b2b" aria-label="红底"></button>
+            <button class="swatch" data-bg="#dfe7ef" type="button" style="--c:#dfe7ef" aria-label="浅灰底"></button>
+          </div>
+          <p class="ctrl-hint">用五官识别估计头部位置与高度，自动留出头顶和肩部空间；建议正脸、无遮挡。</p>
+        </article>
+
+        <article class="card tool-card tool-wide reveal">
+          <div class="tool-head">
+            <h3>拼图工具</h3>
+            <span class="tag">2–9 张</span>
+          </div>
+          <div class="tool-stage">
+            <canvas id="colCanvas" width="600" height="600"></canvas>
+            <p class="tool-empty" id="colEmpty">添加图片后自动拼贴</p>
+          </div>
+          <div class="tool-row">
+            <label class="btn btn-ghost btn-file">
+              添加图片
+              <input type="file" id="colInput" accept="image/*" multiple hidden>
+            </label>
+            <button class="btn btn-ghost" id="colClear" type="button">清空</button>
+            <button class="btn btn-primary" id="colSave" type="button">下载拼图</button>
+          </div>
+          <div class="chip-row" id="colLayoutRow">
+            <button class="chip active" data-layout="auto" type="button">自动</button>
+            <button class="chip" data-layout="h" type="button">横排</button>
+            <button class="chip" data-layout="v" type="button">竖排</button>
+            <button class="chip" data-layout="grid2" type="button">2×2</button>
+            <button class="chip" data-layout="grid3" type="button">3×3</button>
+          </div>
+          <div class="tool-sliders">
+            <div class="ctrl">
+              <div class="ctrl-head"><span>间距</span><output id="colGapOut">8</output></div>
+              <input id="colGap" type="range" min="0" max="40" step="1" value="8" aria-label="拼图间距">
+            </div>
+            <div class="ctrl">
+              <div class="ctrl-head"><span>圆角</span><output id="colRadiusOut">10</output></div>
+              <input id="colRadius" type="range" min="0" max="40" step="1" value="10" aria-label="拼图圆角">
+            </div>
+          </div>
+          <p class="ctrl-hint" id="colCount">已选 0 张，同一张图会自动居中裁切填满格子。</p>
+        </article>
+      </div>
+    </section>
+
     <!-- ============ 算法拆解 ============ -->
     <section id="math" class="section">
       <div class="section-head reveal">
-        <p class="kicker">05 / UNDER THE HOOD</p>
+        <p class="kicker">06 / UNDER THE HOOD</p>
         <h2>九个算子的数学形式</h2>
         <p class="sub">页面上每个滑块背后其实只有这几行公式。看懂它们，调参就不再是碰运气。</p>
       </div>
@@ -487,10 +638,10 @@ M = boxBlur(skin, 7)</code></pre>
         <article class="card math-card reveal">
           <h3>③ 掩膜美白</h3>
           <pre class="code"><code>I' = I + (T - I) · α · M(p)
-
+M(p) = M_skin(p) · W_face(p)
 T = (255, 246, 242)   // 暖白目标色
 α = 0.45 · strength</code></pre>
-          <p>不是全局加亮度，而是朝目标色插值。乘上掩膜 M，眼睛、眉毛、头发就不会被一起漂白。</p>
+          <p>不是全局加亮度，而是朝目标色插值。M_skin 排除眼睛、眉毛和头发，W_face 把作用范围锁在识别出的脸形椭圆内并在边缘羽化，所以脖子、衣服和背景都不会被一起漂白。</p>
         </article>
 
         <article class="card math-card reveal">
@@ -555,7 +706,7 @@ shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
     <!-- ============ 阶段小结 ============ -->
     <section id="learn" class="section">
       <div class="section-head reveal">
-        <p class="kicker">06 / NOTES</p>
+        <p class="kicker">07 / NOTES</p>
         <h2>第三期的收获与迭代</h2>
         <p class="sub">这些结论不是看视频得来的，是在这个页面上把参数调坏、再调回来得到的。每期都往前推一步。</p>
       </div>
@@ -597,7 +748,7 @@ shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
           <span class="tl-dot"></span>
           <div class="tl-body">
             <div class="tl-head"><h4>V3 · 第三期（本期）</h4><span class="tl-date">已发布</span></div>
-            <p>新增五官自动识别（眉 / 眼 / 鼻 / 唇）与分区妆容、六款风格滤镜、唇色 / 眼影 / 腮红单独调色、调色与质感控制（亮度 / 对比 / 色温 / 饱和度 / 锐化 / 颗粒）、亮眼与立体光影、一键美颜和单图导出。</p>
+            <p>新增五官自动识别（眉 / 眼 / 鼻 / 唇）与分区妆容、十一款风格滤镜、唇色 / 眼影 / 腮红单独调色、调色与质感控制（亮度 / 对比 / 色温 / 饱和度 / 锐化 / 颗粒）、亮眼与立体光影、一键美颜和单图导出；并加入智能抠图、证件照与拼图三个本地工具。AI 美妆接入开源 OpenMakeupSDK（MediaPipe 468 点 + WebGL）。</p>
           </div>
         </div>
         <div class="tl-item next">
