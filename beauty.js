@@ -2217,6 +2217,8 @@
         mediapipeBaseUrl: MK_MP_BASE
       });
       await mk.init();
+      const prev = $("mkPreview");
+      if (prev) prev.hidden = true;
       await waitFor(() => mk.engine && mk.engine.lipsMat && mk.engine.blushMat && mk.engine.eyeShadowMat, 12000);
       /* 在 SDK 渲染回调里直接取 WebGL 画布，避免透明缓冲区导出空白 */
       const fm = mk.engine._faceMesh;
@@ -2266,18 +2268,29 @@
       MKSDK.srcCtx = MKSDK.src.getContext("2d");
     }
     drawMakeupSource();
+    const prev = $("mkPreview");
+    if (prev) {
+      prev.src = MKSDK.src.toDataURL("image/jpeg", 0.92);
+      prev.hidden = false;
+    }
+    setToolEmpty("mkEmpty", false);
     if (!MKSDK.drawTimer) {
       MKSDK.drawTimer = setInterval(drawMakeupSource, 180);
     }
-    setToolEmpty("mkEmpty", false);
+    if (!MKSDK.src.captureStream) {
+      setMkHint("当前浏览器不支持 canvas 视频流，请用最新版 Chrome / Edge 或 Safari。");
+      return;
+    }
     if (!MKSDK.stream) {
       MKSDK.stream = MKSDK.src.captureStream(15);
       MKSDK.video.srcObject = MKSDK.stream;
-      await MKSDK.video.play();
+      try {
+        await MKSDK.video.play();
+      } catch (err) { /* 部分浏览器需要用户手势，点颜色时会再试 */ }
     }
     try {
       await ensureMakeupSDK();
-    } catch (err) { /* 提示已在 ensure 里给出 */ }
+    } catch (err) { /* 提示已在 ensure 里给出，保留照片预览 */ }
   }
 
   function renderMkColors() {
@@ -2308,14 +2321,27 @@
     MKSDK.canvas = $("mkCanvas");
     renderMkColors();
 
+    const mkInput = $("mkInput");
+    if (mkInput) {
+      const label = mkInput.closest("label");
+      if (label) {
+        label.addEventListener("click", e => {
+          if (e.target === mkInput) return;
+          e.preventDefault();
+          mkInput.click();
+        });
+      }
+    }
+
     $("mkInput").addEventListener("change", async e => {
       const f = e.target.files && e.target.files[0];
       e.target.value = "";
       if (!f) return;
       try {
+        setMkHint("正在读取照片…");
         await prepareMakeupPhoto(await loadImageFile(f));
       } catch (err) {
-        setMkHint("图片读取失败，请换一张 JPG / PNG 试试。");
+        setMkHint("图片读取失败：可能是 HEIC 等不支持的格式，请转成 JPG / PNG 后重试。");
       }
     });
 
@@ -2337,6 +2363,9 @@
       const color = b.getAttribute("data-color");
       const finish = MKSDK.cat === "lipstick" ? "glossy" : MKSDK.cat === "eyeshadow" ? "shimmer" : "matte";
       try {
+        if (MKSDK.video && MKSDK.video.paused) {
+          try { await MKSDK.video.play(); } catch (err) {}
+        }
         const mk = await ensureMakeupSDK();
         if (color === "none") {
           mk.clear(MKSDK.cat);
