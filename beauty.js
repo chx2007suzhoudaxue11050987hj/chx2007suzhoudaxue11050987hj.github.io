@@ -1727,6 +1727,28 @@
     );
   }
 
+  /* 动效开关：切换 body.no-motion，并记住偏好 */
+  function bindMotion() {
+    const btn = $("motionToggle");
+    const label = $("motionLabel");
+    if (!btn) return;
+    let off = false;
+    try { off = localStorage.getItem("beauty-motion") === "off"; } catch (e) { off = false; }
+
+    const apply = () => {
+      document.body.classList.toggle("no-motion", off);
+      btn.setAttribute("aria-pressed", String(off));
+      if (label) label.textContent = off ? "动效 · 关" : "动效 · 开";
+    };
+
+    apply();
+    btn.addEventListener("click", () => {
+      off = !off;
+      apply();
+      try { localStorage.setItem("beauty-motion", off ? "off" : "on"); } catch (e) {}
+    });
+  }
+
   /* 通用 chip 选择器：同一组内互斥，选中高亮 */
   function bindChips(rowId, attr, onChange) {
     const row = document.getElementById(rowId);
@@ -2527,6 +2549,7 @@
     bindUI();
     bindDivider();
     bindNav();
+    bindMotion();
     initTools();
     $("year").textContent = new Date().getFullYear();
 

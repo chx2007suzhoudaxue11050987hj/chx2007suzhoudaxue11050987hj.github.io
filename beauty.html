@@ -13,11 +13,11 @@
     }
   }
   </script>
-  <meta name="theme-color" content="#07080c">
+  <meta name="theme-color" content="#faf8f4">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="beauty.css?v=20261224b">
+  <link rel="stylesheet" href="beauty.css?v=20261230a">
 </head>
-<body>
+<body class="beauty-light">
   <div class="bg-glow" aria-hidden="true"></div>
 
   <header class="nav">
@@ -37,6 +37,9 @@
         <a href="#learn">迭代记录</a>
         <a href="index.html#contact" class="nav-cta">联系我</a>
       </nav>
+      <button class="motion-toggle" id="motionToggle" type="button" aria-pressed="false">
+        <span class="motion-dot"></span><span id="motionLabel">动效 · 开</span>
+      </button>
       <button class="nav-toggle" id="navToggle" aria-label="打开菜单" aria-expanded="false">
         <span></span><span></span><span></span>
       </button>
@@ -59,10 +62,11 @@
           <a class="btn btn-primary" href="#lab">进入自拍实验室</a>
           <a class="btn btn-ghost" href="#lab">玩妆容与贴纸</a>
         </div>
-        <div class="hero-stats">
-          <div class="stat"><strong>V3</strong><span>第三期 · 隔周迭代</span></div>
-          <div class="stat"><strong>9</strong><span>个处理环节</span></div>
-          <div class="stat"><strong>0</strong><span>个外部依赖</span></div>
+        <div class="metric-band">
+          <div class="metric-item"><strong>468</strong><span>MediaPipe 关键点</span></div>
+          <div class="metric-item"><strong>11</strong><span>款风格滤镜</span></div>
+          <div class="metric-item"><strong>9</strong><span>个处理环节</span></div>
+          <div class="metric-item"><strong>0</strong><span>张照片离开本机</span></div>
         </div>
       </div>
 
@@ -462,6 +466,31 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
           <p class="ctrl-hint lab-privacy">支持 JPG / PNG；建议正脸、光线均匀。五官识别与所有处理都在本机完成，刷新即清除。</p>
         </div>
       </div>
+
+      <details class="fold reveal">
+        <summary>
+          <span>测量方法与实验设置</span>
+          <span class="fold-hint">展开</span>
+        </summary>
+        <div class="fold-grid">
+          <div>
+            <p class="mini-label">测试图像</p>
+            <p>磨皮对比使用 360 × 360 的程序生成皮肤块：底噪 5%、两团色斑、一条模拟发丝边缘；自拍实验室默认是 520 × 620 的程序绘制人像，带预置关键点。</p>
+          </div>
+          <div>
+            <p class="mini-label">指标定义</p>
+            <p>“边缘保留度”取全图相邻像素灰度差的平均值，每 2 像素采样一次。数值越高说明保留的高频细节与边缘越多；同样的平滑量下，高斯模糊掉得更彻底。</p>
+          </div>
+          <div>
+            <p class="mini-label">参数与限制</p>
+            <p>双边滤波拆成横、纵两遍一维近似，r ≤ 5；全部在 8 位 sRGB 上计算，未做线性化。五官定位是像素启发式（窗口内最暗区域 + 唇色阈值），侧脸、遮挡、多人场景会失效。</p>
+          </div>
+          <div>
+            <p class="mini-label">外部依赖</p>
+            <p>自拍实验室零依赖，纯 Canvas 手写；AI 美妆走 OpenMakeupSDK，首次使用时从 CDN 拉取 MediaPipe 模型（约 10 MB）与 three.js，之后由浏览器缓存。</p>
+          </div>
+        </div>
+      </details>
     </section>
 
     <!-- ============ 图像工具箱 ============ -->
@@ -473,6 +502,63 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
           AI 美妆基于开源的 OpenMakeupSDK（MediaPipe 468 点 + WebGL 着色器），另有智能抠图、证件照、拼图三个本地小工具，
           所有处理都在浏览器里完成，图片不会上传到服务器。
         </p>
+      </div>
+
+      <div class="card data-card reveal">
+        <div class="data-head">
+          <h3>三条上妆路径的取舍</h3>
+          <p class="card-sub">同一张脸，三种实现方式在关键点、妆效与隐私上的差别。</p>
+        </div>
+        <div class="table-scroll">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>维度</th>
+                <th>本页分区妆容</th>
+                <th class="col-good">OpenMakeupSDK</th>
+                <th>商业美颜 SDK</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>运行位置</td>
+                <td>Canvas 2D，纯 JS 手写</td>
+                <td class="col-good">WebGL 着色器</td>
+                <td>端侧 SDK 或云端 API</td>
+              </tr>
+              <tr>
+                <td>关键点</td>
+                <td>像素启发式：最暗区域 + 唇色阈值</td>
+                <td class="col-good">MediaPipe 468 点</td>
+                <td>千点级 3D 网格</td>
+              </tr>
+              <tr>
+                <td>妆效</td>
+                <td>唇 / 眼影 / 腮红单色分区</td>
+                <td class="col-good">口红 · 眼影 · 腮红 · 眼线 · 睫毛</td>
+                <td>妆迁移、3D 贴合、发丝级细节</td>
+              </tr>
+              <tr>
+                <td>体积</td>
+                <td>0 依赖，首屏即可用</td>
+                <td class="col-good">首次约 10 MB 模型</td>
+                <td>十 MB 起，常需授权校验</td>
+              </tr>
+              <tr>
+                <td>隐私</td>
+                <td>照片不出本机</td>
+                <td class="col-good">照片不出本机（模型走 CDN）</td>
+                <td>多数方案需上传服务器</td>
+              </tr>
+              <tr>
+                <td>适合</td>
+                <td>教学演示、离线可用</td>
+                <td class="col-good">真实试妆、开源可控</td>
+                <td>商业产品、追求最终效果</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
 
       <div class="tool-grid">
@@ -787,6 +873,6 @@ shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
     </div>
   </footer>
 
-  <script src="beauty.js?v=20261224b" defer></script>
+  <script src="beauty.js?v=20261230a" defer></script>
 </body>
 </html>
