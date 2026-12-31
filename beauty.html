@@ -15,7 +15,7 @@
   </script>
   <meta name="theme-color" content="#faf8f4">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="beauty.css?v=20261230a">
+  <link rel="stylesheet" href="beauty.css?v=20261231a">
 </head>
 <body class="beauty-light">
   <div class="bg-glow" aria-hidden="true"></div>
@@ -50,13 +50,14 @@
     <!-- ============ HERO ============ -->
     <section class="hero bt-hero">
       <div class="hero-copy">
-        <span class="version-badge">V3 · 第三期已更新</span>
+        <span class="version-badge">V4 · 第四期已更新</span>
         <p class="kicker">// 作业 03 · AI 美颜 · 图像处理</p>
         <h1>把美颜<br><span class="grad">拆成可以计算的步骤</span></h1>
         <p class="lead">
           这不是套个滤镜看效果，而是把磨皮、关键点、分区形变、美白背后的算子写成可调参数的实验：
           拖动一个 σ，就能看到它究竟改动了哪些像素、又保住了哪些边缘。第三期再往前一步：
-          上传照片后先自动识别眉、眼、鼻、唇的位置，再把妆容画到该在的地方。
+          上传照片后先自动识别眉、眼、鼻、唇的位置，再把妆容画到该在的地方。第四期接入 MediaPipe 468 点模型，
+          侧脸与遮挡也能定位；贴纸支持双指缩放旋转，大图可按精度降采样。
         </p>
         <div class="hero-cta">
           <a class="btn btn-primary" href="#lab">进入自拍实验室</a>
@@ -96,8 +97,8 @@
         </ol>
         <hr>
         <p class="pipe-note">
-          本页实现了第 1–5 步的可交互版本：测试人像用预置关键点演示，上传的照片则从像素里自动识别眉、眼、鼻、唇，
-          再按五官形状分区上妆；下一阶段计划接入真正的人脸关键点模型，覆盖侧脸与遮挡。
+          本页实现了第 1–5 步的可交互版本：测试人像用预置关键点演示；上传照片先由像素启发式给出结果，
+          随后自动升级为 MediaPipe 468 点定位，侧脸与遮挡场景也能分区上妆。
         </p>
       </aside>
     </section>
@@ -121,7 +122,7 @@
           <span class="step-no">02</span>
           <h3>关键点</h3>
           <p>定位眼睛、鼻尖、嘴角、下颌线。瘦脸和大眼之所以能只动脸、不歪背景，靠的就是这些坐标分区。</p>
-          <span class="tag ok">本页：五官自动识别</span>
+          <span class="tag ok">本页：MediaPipe 468 点</span>
         </article>
         <article class="card step-item reveal">
           <span class="step-no">03</span>
@@ -151,7 +152,7 @@
         <h2>实验一：一张脸上有多少个坐标</h2>
         <p class="sub">
           美颜能“只动脸”，前提是先知道脸在哪、五官在哪。下面这张测试人像标出了 68 点模型的简化版：
-          勾选分区，看瘦脸和大眼分别受哪些点控制。实验室里上传的照片也会按同样的逻辑自动找五官。
+          勾选分区，看瘦脸和大眼分别受哪些点控制。实验室里上传的照片会用 MediaPipe 468 点定位（模型不可用时回退像素启发式）。
         </p>
       </div>
 
@@ -170,8 +171,9 @@
               <label><input type="checkbox" class="lm-region" value="mouth" checked> <span class="r-dot mouth"></span>嘴巴</label>
             </div>
             <p class="ctrl-hint">
-              真实产品用 MTCNN / RetinaFace 实时回归这些坐标；本页在测试人像上预置坐标，
-              上传自拍时则用“肤色轮廓 + 暗区聚类 + 唇色检测”自动定位，勾选“显示五官识别”可以看到结果。
+              真实产品用 MTCNN / RetinaFace / MediaPipe 实时回归这些坐标；本页在测试人像上预置坐标，
+              上传自拍时优先调用 MediaPipe FaceMesh 468 点，模型不可用时回退到“肤色轮廓 + 暗区聚类 + 唇色检测”。
+              勾选“显示五官识别”可以看到结果，468 点模式下还会叠加完整网格。
             </p>
             <div class="mini-table">
               <div class="mt-row mt-head"><span>方法</span><span>速度</span><span>遮挡</span><span>精度</span></div>
@@ -419,7 +421,7 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
           </div>
 
           <div class="play-group">
-            <p class="mini-label">贴纸 <span class="ctrl-hint" style="display:inline">点一下放到脸上，可拖动，选中后可删除</span></p>
+            <p class="mini-label">贴纸 <span class="ctrl-hint" style="display:inline">拖动移位 · 双指捏合缩放旋转（桌面：滚轮缩放，Shift + 滚轮旋转）</span></p>
             <div class="sticker-pal" id="stickerPal">
               <button class="sticker-btn" data-emoji="👓" data-scale="1.15" type="button">👓</button>
               <button class="sticker-btn" data-emoji="😺" data-scale="1.0" type="button">😺</button>
@@ -435,6 +437,14 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
             <div class="sticker-actions">
               <button class="btn btn-ghost" id="stickerRemove" type="button">删除选中</button>
               <button class="btn btn-ghost" id="stickerClear" type="button">清空贴纸</button>
+            </div>
+          </div>
+
+          <div class="play-group">
+            <p class="mini-label">处理精度 <span class="ctrl-hint" style="display:inline">上传照片后生效，切换时贴纸按比例保留</span></p>
+            <div class="chip-row" id="qualityRow">
+              <button class="chip active" data-max="560" type="button">流畅 · 560px</button>
+              <button class="chip" data-max="960" type="button">高清 · 960px</button>
             </div>
           </div>
 
@@ -467,6 +477,15 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
         </div>
       </div>
 
+      <div class="card perf-card reveal">
+        <div class="perf-text">
+          <p class="mini-label">渲染耗时 · 最近 24 帧</p>
+          <p class="perf-num"><strong id="perfAvg">—</strong><span>ms 平均</span><em>峰值 <b id="perfMax">—</b> ms</em></p>
+          <p class="ctrl-hint">每次调参记录一帧耗时。把处理精度从 560px 切到 960px，能直观看到像素量带来的代价。</p>
+        </div>
+        <canvas id="perfCanvas" width="560" height="120" aria-label="渲染耗时曲线"></canvas>
+      </div>
+
       <details class="fold reveal">
         <summary>
           <span>测量方法与实验设置</span>
@@ -483,11 +502,11 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
           </div>
           <div>
             <p class="mini-label">参数与限制</p>
-            <p>双边滤波拆成横、纵两遍一维近似，r ≤ 5；全部在 8 位 sRGB 上计算，未做线性化。五官定位是像素启发式（窗口内最暗区域 + 唇色阈值），侧脸、遮挡、多人场景会失效。</p>
+            <p>双边滤波拆成横、纵两遍一维近似，r ≤ 5；全部在 8 位 sRGB 上计算，未做线性化。五官定位优先走 MediaPipe 468 点；未联网或检测不到人脸时回退像素启发式（窗口内最暗区域 + 唇色阈值），此时侧脸与遮挡仍可能失效。</p>
           </div>
           <div>
             <p class="mini-label">外部依赖</p>
-            <p>自拍实验室零依赖，纯 Canvas 手写；AI 美妆走 OpenMakeupSDK，首次使用时从 CDN 拉取 MediaPipe 模型（约 10 MB）与 three.js，之后由浏览器缓存。</p>
+            <p>磨皮、美白、形变等核心算法仍是纯 Canvas 手写，零依赖；第四期起自拍实验室与 AI 美妆都会按需加载 MediaPipe 模型（约 10 MB，CDN + 浏览器缓存），AI 美妆另需 three.js。模型加载失败不影响基础功能。</p>
           </div>
         </div>
       </details>
@@ -699,7 +718,7 @@ sumR += src[i] * ws;   weight += ws;</code></pre>
     <section id="math" class="section">
       <div class="section-head reveal">
         <p class="kicker">06 / UNDER THE HOOD</p>
-        <h2>九个算子的数学形式</h2>
+        <h2>十个算子的数学形式</h2>
         <p class="sub">页面上每个滑块背后其实只有这几行公式。看懂它们，调参就不再是碰运气。</p>
       </div>
 
@@ -787,6 +806,15 @@ highlight: screen(white, 鼻梁 / 颧骨)
 shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
           <p>亮眼只在瞳孔周围的小椭圆内提亮，权重 w(r) 从中心到边缘衰减到 0；立体光影用 screen 提亮鼻梁和颧骨、用 multiply 压暗下颌，一张平面照片就有了体积。</p>
         </article>
+        <article class="card math-card reveal">
+          <h3>⑩ 468 点 → 几何参数（V4）</h3>
+          <pre class="code"><code>eye   = (P33 + P133) / 2
+mouth = (P61 + P291) / 2
+oval  = fit(P10, P152, P234, P454)
+
+rx_eye = ‖P33 - P133‖ × 0.62</code></pre>
+          <p>第四期把“找五官”从像素启发式换成 MediaPipe 468 点：眼角点差给眼宽，嘴角点差给唇宽，额头与下巴点给脸轮廓。坐标是归一化的，乘回图像宽高即可参与上面的全部算子。</p>
+        </article>
       </div>
     </section>
 
@@ -794,7 +822,7 @@ shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
     <section id="learn" class="section">
       <div class="section-head reveal">
         <p class="kicker">07 / NOTES</p>
-        <h2>第三期的收获与迭代</h2>
+        <h2>四期迭代下来的心得</h2>
         <p class="sub">这些结论不是看视频得来的，是在这个页面上把参数调坏、再调回来得到的。每期都往前推一步。</p>
       </div>
 
@@ -812,7 +840,7 @@ shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
         <article class="insight reveal">
           <span class="num">03</span>
           <h3>形变要先知道五官在哪</h3>
-          <p>美白做错了顶多颜色怪，瘦脸做错了整个人会变形。这一期把五官识别补上：先定位眉眼、鼻唇和脸轮廓，再决定动哪里、动多少；侧脸和遮挡场景仍是下一阶段要攻克的点。</p>
+          <p>美白做错了顶多颜色怪，瘦脸做错了整个人会变形。第三期用像素启发式补五官，第四期直接换成 MediaPipe 468 点：先定位眉眼、鼻唇和脸轮廓，再决定动哪里、动多少，侧脸与遮挡也比之前稳得多。</p>
         </article>
       </div>
 
@@ -831,36 +859,36 @@ shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
             <p>补上 68 点关键点可视化，瘦脸/大眼按分区做局部形变，磨皮增加高频回贴保留肤质，新增前后对比滑块与对比图导出。</p>
           </div>
         </div>
-        <div class="tl-item current">
+        <div class="tl-item done">
           <span class="tl-dot"></span>
           <div class="tl-body">
-            <div class="tl-head"><h4>V3 · 第三期（本期）</h4><span class="tl-date">已发布</span></div>
+            <div class="tl-head"><h4>V3 · 第三期</h4><span class="tl-date">已发布</span></div>
             <p>新增五官自动识别（眉 / 眼 / 鼻 / 唇）与分区妆容、十一款风格滤镜、唇色 / 眼影 / 腮红单独调色、调色与质感控制（亮度 / 对比 / 色温 / 饱和度 / 锐化 / 颗粒）、亮眼与立体光影、一键美颜和单图导出；并加入智能抠图、证件照与拼图三个本地工具。AI 美妆接入开源 OpenMakeupSDK（MediaPipe 468 点 + WebGL）。</p>
           </div>
         </div>
-        <div class="tl-item next">
+        <div class="tl-item current">
           <span class="tl-dot"></span>
           <div class="tl-body">
-            <div class="tl-head"><h4>V4 · 第四期</h4><span class="tl-date">计划中</span></div>
-            <p>接入基于深度学习的人脸关键点模型，让侧脸、遮挡与多人照片也能精确定位；尝试 WebGL / 降采样加速与妆容迁移。</p>
+            <div class="tl-head"><h4>V4 · 第四期（本期）</h4><span class="tl-date">已发布</span></div>
+            <p>接入 MediaPipe FaceMesh 468 点：静态照片直接推理，侧脸与遮挡更稳，失败自动回退像素启发式，「显示五官识别」可叠加完整网格；贴纸支持双指捏合缩放与旋转（桌面滚轮 / Shift + 滚轮）；新增流畅 560px 与高清 960px 两档处理精度，切换时贴纸按比例保留；新增渲染耗时曲线，记录最近 24 帧，用来观察像素量与参数对性能的影响。</p>
           </div>
         </div>
       </div>
 
       <div class="card plan-card reveal">
         <div class="plan-head">
-          <h3>下一期计划</h3>
-          <span class="plan-version">V4 · 持续迭代</span>
+          <h3>第四期交付与自测</h3>
+          <span class="plan-version">V4 · 已发布</span>
         </div>
         <ul class="plan-list">
-          <li><span class="tag next">计划</span>接入 MTCNN / RetinaFace，对侧脸、遮挡与多人照片也给出稳定关键点，替代当前的像素启发式定位</li>
-          <li><span class="tag next">计划</span>贴纸支持双指缩放 / 旋转，导出时保留分层</li>
-          <li><span class="tag next">计划</span>WebGL / 降采样加速，让大图也能拖动流畅</li>
-          <li><span class="tag next">计划</span>记录每次迭代的参数与耗时，做成学习曲线</li>
+          <li><span class="tag ok">完成</span>468 点定位：上传正脸或侧脸照片，等待「五官：MediaPipe 468 点」，再勾选「显示五官识别」查看网格</li>
+          <li><span class="tag ok">完成</span>贴纸手势：手机上双指捏合 / 旋转；桌面选中贴纸后滚轮缩放、Shift + 滚轮旋转</li>
+          <li><span class="tag ok">完成</span>处理精度：上传照片后切换 流畅 560px ↔ 高清 960px，贴纸位置按比例保留</li>
+          <li><span class="tag ok">完成</span>耗时曲线：拖动磨皮滑块观察帧耗时；切换精度档位对比曲线高度变化</li>
         </ul>
         <p class="plan-note">
           参考方向：双边滤波（Tomasi &amp; Manduchi, 1998）、YCbCr 肤色检测、
-          人脸关键点（68-point landmarks）、生成式妆容迁移（GAN / BeautyGAN）。
+          MediaPipe FaceMesh 468 点、生成式妆容迁移（GAN / BeautyGAN）。
         </p>
       </div>
     </section>
@@ -873,6 +901,6 @@ shadow:    multiply(棕, 下颌 / 鼻侧)</code></pre>
     </div>
   </footer>
 
-  <script src="beauty.js?v=20261230a" defer></script>
+  <script src="beauty.js?v=20261231a" defer></script>
 </body>
 </html>

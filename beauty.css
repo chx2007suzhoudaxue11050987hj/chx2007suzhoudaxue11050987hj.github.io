@@ -1099,11 +1099,56 @@ body.beauty-light .plan-version {
 
 body.beauty-light footer { border-top-color: var(--line); }
 
+/* ---------- V4：耗时曲线与画布手势 ---------- */
+#labCanvas { touch-action: none; }
+
+.perf-card {
+  display: grid;
+  grid-template-columns: minmax(0, 250px) 1fr;
+  gap: 24px;
+  align-items: center;
+  margin-top: 20px;
+  padding: 22px 26px;
+}
+
+.perf-num {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 10px 0 12px;
+}
+
+.perf-num strong {
+  font-family: var(--serif);
+  font-size: 2.2rem;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: -0.03em;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.perf-num span { font-size: 0.76rem; color: var(--faint); }
+
+.perf-num em {
+  margin-left: auto;
+  font-style: normal;
+  font-family: var(--mono);
+  font-size: 0.68rem;
+  color: var(--faint);
+}
+
+.perf-num em b { color: var(--violet); font-weight: 500; }
+
+#perfCanvas { display: block; width: 100%; height: auto; }
+
 /* 移动端导航面板 */
 @media (max-width: 760px) {
   body.beauty-light .nav-links { background: rgba(250, 248, 244, 0.98); }
   .motion-toggle { margin-left: auto; }
   .metric-band { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .perf-card { grid-template-columns: 1fr; gap: 16px; padding: 20px; }
   .fold-grid { grid-template-columns: 1fr; gap: 18px; }
   .data-card { padding: 20px; }
 }

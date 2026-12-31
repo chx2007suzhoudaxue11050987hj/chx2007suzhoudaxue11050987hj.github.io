@@ -1,9 +1,11 @@
 /* ============================================================
-   AI 美颜实验室 · 作业 03（第三期 V3）
+   AI 美颜实验室 · 作业 03（第四期 V4）
    原生 Canvas：高斯 / 双边滤波 / 肤色掩膜 / 关键点可视化 /
-                五官自动识别（眉·眼·鼻·唇）/ 分区形变（瘦脸·小脸·大眼）/
-                高频回贴 / 调色质感 / 亮眼 / 立体光影 / 风格滤镜 /
-                按五官定位的分区上妆 / 可拖拽贴纸 / 前后对比导出
+                分区形变（瘦脸·小脸·大眼）/ 高频回贴 / 调色质感 /
+                亮眼 / 立体光影 / 风格滤镜 / 分区上妆 / 前后对比导出
+   V4 新增：MediaPipe FaceMesh 468 点定位（串行队列，失败回退像素启发式）、
+            贴纸双指捏合缩放旋转（桌面滚轮 / Shift+滚轮）、
+            流畅 560px 与高清 960px 两档处理精度、最近 24 帧渲染耗时曲线
    ============================================================ */
 (() => {
   "use strict";
@@ -802,7 +804,11 @@
       lipColor: "none", shadowColor: "none", blushColor: "none"
     },
     stickers: [],
-    selectedSticker: -1
+    selectedSticker: -1,
+    token: 0,
+    mesh: null,
+    maxSide: 560,
+    sourceImg: null
   };
 
   let portrait = null;
@@ -812,6 +818,15 @@
     const w = canvas.width, h = canvas.height;
     const ctx = canvas.getContext("2d");
     const data = ctx.getImageData(0, 0, w, h);
+
+    /* 换照片 / 换清晰度：作废旧模型结果，并按比例带上已有贴纸 */
+    const prevW = LAB.w || w;
+    const keptStickers = LAB.stickers.map(s => ({
+      emoji: s.emoji, scale: s.scale, rot: s.rot || 0,
+      x: s.x * (w / prevW), y: s.y * (h / prevW)
+    }));
+    LAB.token++;
+    LAB.mesh = null;
 
     LAB.base = data;
     LAB.w = w; LAB.h = h;
@@ -836,7 +851,7 @@
     const g = LAB.geom;
     $("labFace").textContent = LAB.isTest
       ? "五官：预置关键点"
-      : "五官：眼" + g.found.eye + " · 眉" + g.found.brow + " · 唇" + (g.found.mouth ? 1 : 0);
+      : "五官：像素启发式（眼" + g.found.eye + " · 眉" + g.found.brow + " · 唇" + (g.found.mouth ? 1 : 0) + "）";
 
     /* 原图离屏画布（用于对比 / 导出） */
     const orig = document.createElement("canvas");
@@ -846,13 +861,29 @@
 
     const cv = $("labCanvas");
     cv.width = w; cv.height = h;
-    $("labInfo").textContent = w + " × " + h + (LAB.isTest ? "（测试人像 · 带关键点）" : "（自定义照片）");
+    $("labInfo").textContent = w + " × " + h + (LAB.isTest
+      ? "（测试人像 · 带关键点）"
+      : "（自定义照片 · 长边上限 " + LAB.maxSide + "px）");
 
     LAB.divider = Math.round(w / 2);
-    LAB.stickers = [];
+    LAB.stickers = keptStickers;
     LAB.selectedSticker = -1;
     LAB.lastResult = new ImageData(new Uint8ClampedArray(data.data), w, h);
     processLab();
+  }
+
+  /* 按当前清晰度档位重建处理底图，再异步升级 468 点 */
+  function rebuildFromSource() {
+    const img = LAB.sourceImg;
+    if (!img) return;
+    const scale = Math.min(1, LAB.maxSide / Math.max(img.width, img.height));
+    const w = Math.max(1, Math.round(img.width * scale));
+    const h = Math.max(1, Math.round(img.height * scale));
+    const tmp = document.createElement("canvas");
+    tmp.width = w; tmp.height = h;
+    tmp.getContext("2d").drawImage(img, 0, 0, w, h);
+    loadBaseFromCanvas(tmp, false);
+    upgradeToMesh();
   }
 
   /* ============================================================
@@ -1088,6 +1119,156 @@
     return detectPhotoGeom(LAB.base.data, LAB.mask, LAB.w, LAB.h);
   }
 
+  /* ============================================================
+     V4 · MediaPipe 468 点：静态照片直接送 FaceMesh，无需摄像头
+     加载失败 / 未检测到人脸时，沿用上面的像素启发式结果
+     ============================================================ */
+  const FM = { loading: null, mesh: null, busy: false, wantToken: null };
+
+  function ensureFaceMesh() {
+    if (FM.loading) return FM.loading;
+    FM.loading = (async () => {
+      if (!window.FaceMesh) await loadScriptOnce(MK_MP_BASE + "/face_mesh.js");
+      const fm = new window.FaceMesh({ locateFile: f => MK_MP_BASE + "/" + f });
+      fm.setOptions({
+        maxNumFaces: 1,
+        refineLandmarks: true,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+      FM.mesh = fm;
+      return fm;
+    })().catch(err => { FM.loading = null; throw err; });
+    return FM.loading;
+  }
+
+  /* 468 点 → 页面所需的眼 / 眉 / 鼻 / 唇 / 脸轮廓几何 */
+  function landmarksToGeom(lm, w, h) {
+    const P = i => ({ x: lm[i].x * w, y: lm[i].y * h });
+    const avg = list => {
+      const pts = list.map(P);
+      return {
+        x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
+        y: pts.reduce((s, p) => s + p.y, 0) / pts.length
+      };
+    };
+    const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+    const forehead = P(10), chin = P(152);
+    const faceL = P(234), faceR = P(454);
+    const cx = (faceL.x + faceR.x) / 2;
+    const faceW = Math.max(24, dist(faceL, faceR));
+    const faceH = Math.max(24, Math.abs(chin.y - forehead.y));
+
+    /* 眼角点：33/133 与 362/263，按图像左右排序，保持与启发式一致 */
+    const rawEyes = [
+      { outer: P(33), inner: P(133), brow: [70, 63, 105, 66, 107] },
+      { outer: P(263), inner: P(362), brow: [300, 293, 334, 296, 336] }
+    ].sort((a, b) => (a.outer.x + a.inner.x) - (b.outer.x + b.inner.x));
+
+    const eyes = rawEyes.map(e => {
+      const ecx = (e.outer.x + e.inner.x) / 2;
+      const ecy = (e.outer.y + e.inner.y) / 2;
+      const rx = Math.max(4, dist(e.outer, e.inner) * 0.62);
+      return { cx: ecx, cy: ecy, rx, ry: rx * 0.55, r: rx * 1.9 };
+    });
+    const eyeDist = Math.max(faceW * 0.2, dist(eyes[0], eyes[1]));
+    const eyeY = (eyes[0].cy + eyes[1].cy) / 2;
+
+    const brows = rawEyes.map(e => {
+      const b = avg(e.brow);
+      return { cx: b.x, cy: b.y, w: eyeDist * 1.05, h: eyeDist * 0.24 };
+    });
+
+    const lipL = P(61), lipR = P(291), lipTop = P(0), lipBottom = P(17);
+    const mouth = {
+      cx: (lipL.x + lipR.x) / 2,
+      cy: (lipTop.y + lipBottom.y) / 2,
+      rx: Math.max(6, dist(lipL, lipR) * 0.54),
+      ry: 0
+    };
+    mouth.ry = Math.max(Math.abs(lipBottom.y - lipTop.y) * 0.52, mouth.rx * 0.2);
+
+    const noseTip = P(1);
+    const nose = { x: noseTip.x, y: noseTip.y, w: eyeDist * 0.55 };
+
+    const cheeks = [
+      { x: cx - eyeDist * 0.95, y: eyeY + (mouth.cy - eyeY) * 0.55, r: eyeDist * 0.9 },
+      { x: cx + eyeDist * 0.95, y: eyeY + (mouth.cy - eyeY) * 0.55, r: eyeDist * 0.9 }
+    ];
+
+    return {
+      mode: "mesh",
+      cx, eyeY, eyeDist, eyes, brows, nose, mouth, cheeks,
+      oval: {
+        cx,
+        cy: (forehead.y + chin.y) / 2,
+        rx: faceW * 0.53,
+        ry: faceH * 0.52
+      },
+      faceTop: forehead.y,
+      faceBottom: chin.y,
+      faceW,
+      found: { eye: 2, brow: 2, mouth: 1, nose: 1 },
+      quality: 1
+    };
+  }
+
+  /* 上传照片后异步升级：先展示启发式结果，模型就绪后再精修。
+     用串行队列处理重复上传 / 切换清晰度：推理途中来了新照片，
+     丢弃旧结果并接着跑最新一帧，而不是被 busy 挡在门外。 */
+  async function upgradeToMesh() {
+    if (LAB.isTest || !LAB.origCanvas) return;
+    FM.wantToken = LAB.token;
+    if (FM.busy) return;
+    FM.busy = true;
+    try {
+      const fm = await ensureFaceMesh();
+      while (FM.wantToken !== null) {
+        const token = FM.wantToken;
+        FM.wantToken = null;
+        const source = LAB.origCanvas;
+        if (!source || LAB.isTest) break;
+        $("labFace").textContent = "五官：正在加载 468 点模型…";
+
+        let res;
+        try {
+          res = await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error("模型推理超时")), 25000);
+            fm.onResults(r => { clearTimeout(timer); resolve(r); });
+            Promise.resolve(fm.send({ image: source })).catch(err => {
+              clearTimeout(timer); reject(err);
+            });
+          });
+        } catch (err) {
+          if (token === LAB.token) $("labFace").textContent = "五官：像素启发式（模型不可用）";
+          break;
+        }
+
+        if (token !== LAB.token) continue;
+
+        const lms = res && res.multiFaceLandmarks;
+        if (!lms || !lms.length) {
+          $("labFace").textContent = "五官：未检测到人脸 · 像素启发式";
+          break;
+        }
+        LAB.mesh = lms[0];
+        LAB.geom = landmarksToGeom(LAB.mesh, LAB.w, LAB.h);
+        LAB.eyes = LAB.geom.eyes;
+        LAB.faceMask = buildFaceMask(LAB.geom, LAB.mask, LAB.w, LAB.h);
+        LAB.cx = LAB.geom.cx;
+        LAB.cy = LAB.geom.oval.cy + LAB.geom.oval.ry * 0.32;
+        LAB.R = Math.max(LAB.geom.oval.rx * 1.35, LAB.geom.oval.ry * 0.85);
+        $("labFace").textContent = "五官：MediaPipe 468 点";
+        processLab();
+      }
+    } catch (err) {
+      $("labFace").textContent = "五官：像素启发式（模型不可用）";
+    } finally {
+      FM.busy = false;
+    }
+  }
+
   /* 五角星（用于面饰 / 贴纸点缀） */
   function drawStar(ctx, cx, cy, outer, inner, points) {
     ctx.beginPath();
@@ -1264,6 +1445,18 @@
     ctx.save();
     ctx.lineWidth = 1.6;
 
+    /* V4：模型可用时叠加 468 点网格，直观看到定位依据 */
+    if (LAB.mesh) {
+      ctx.fillStyle = "rgba(255,255,255,0.5)";
+      const dotR = Math.max(0.8, Math.min(LAB.w, LAB.h) * 0.0022);
+      for (let i = 0; i < LAB.mesh.length; i++) {
+        const p = LAB.mesh[i];
+        ctx.beginPath();
+        ctx.arc(p.x * LAB.w, p.y * LAB.h, dotR, 0, TAU);
+        ctx.fill();
+      }
+    }
+
     ctx.strokeStyle = "rgba(52,211,153,0.85)";
     ctx.beginPath();
     ctx.ellipse(g.oval.cx, g.oval.cy, g.oval.rx, g.oval.ry, 0, 0, TAU);
@@ -1315,16 +1508,20 @@
     const base = Math.max(LAB.w, LAB.h) * 0.11;
     LAB.stickers.forEach((s, idx) => {
       const size = base * s.scale;
+      ctx.save();
+      ctx.translate(s.x, s.y);
+      ctx.rotate(s.rot || 0);
       ctx.font = size + "px serif";
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(s.emoji, s.x, s.y);
+      ctx.fillText(s.emoji, 0, 0);
       if (idx === LAB.selectedSticker) {
-        ctx.strokeStyle = "rgba(34,211,238,0.9)";
+        ctx.strokeStyle = "rgba(178,58,47,0.9)";
         ctx.setLineDash([6, 5]);
         ctx.lineWidth = 2;
-        ctx.strokeRect(s.x - size * 0.6, s.y - size * 0.6, size * 1.2, size * 1.2);
+        ctx.strokeRect(-size * 0.6, -size * 0.6, size * 1.2, size * 1.2);
         ctx.setLineDash([]);
       }
+      ctx.restore();
     });
   }
 
@@ -1334,7 +1531,7 @@
     const r = stickerRadius();
     for (let i = LAB.stickers.length - 1; i >= 0; i--) {
       const s = LAB.stickers[i];
-      if (Math.hypot(x - s.x, y - s.y) < r) return i;
+      if (Math.hypot(x - s.x, y - s.y) < r * (s.scale || 1)) return i;
     }
     return -1;
   }
@@ -1464,6 +1661,64 @@
     }
   }
 
+  /* V4 渲染耗时曲线：记录最近 24 帧，用来观察像素量 / 参数对性能的影响 */
+  const PERF = { list: [] };
+
+  function pushPerf(ms) {
+    PERF.list.push(ms);
+    if (PERF.list.length > 24) PERF.list.shift();
+    const sum = PERF.list.reduce((s, v) => s + v, 0);
+    const avg = Math.round(sum / PERF.list.length);
+    const max = Math.max.apply(null, PERF.list);
+    if ($("perfAvg")) $("perfAvg").textContent = avg;
+    if ($("perfMax")) $("perfMax").textContent = max;
+    drawPerf();
+  }
+
+  function drawPerf() {
+    const cv = $("perfCanvas");
+    if (!cv) return;
+    const ctx = cv.getContext("2d");
+    const w = cv.width, h = cv.height;
+    ctx.clearRect(0, 0, w, h);
+    if (!PERF.list.length) return;
+
+    /* 只有一帧时先画端点，避免卡片空白 */
+    if (PERF.list.length === 1) {
+      const y = h - 10 - (1 / 1.15) * (h - 26);
+      ctx.beginPath();
+      ctx.arc(w - 4, y, 3.5, 0, TAU);
+      ctx.fillStyle = "#b23a2f";
+      ctx.fill();
+      return;
+    }
+    const max = Math.max.apply(null, PERF.list) * 1.15 || 1;
+    const step = w / 23;
+    const xy = PERF.list.map((v, i) => [i * step, h - 10 - (v / max) * (h - 26)]);
+
+    /* 面积填充 + 折线 + 末端点 */
+    ctx.beginPath();
+    xy.forEach((p, i) => { i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
+    ctx.lineTo(xy[xy.length - 1][0], h);
+    ctx.lineTo(xy[0][0], h);
+    ctx.closePath();
+    ctx.fillStyle = "rgba(178,58,47,0.09)";
+    ctx.fill();
+
+    ctx.beginPath();
+    xy.forEach((p, i) => { i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
+    ctx.strokeStyle = "#b23a2f";
+    ctx.lineWidth = 2;
+    ctx.lineJoin = "round";
+    ctx.stroke();
+
+    const last = xy[xy.length - 1];
+    ctx.beginPath();
+    ctx.arc(last[0] - 1, last[1], 3.5, 0, TAU);
+    ctx.fillStyle = "#b23a2f";
+    ctx.fill();
+  }
+
   function processLab() {
     if (!LAB.base) return;
     const t0 = performance.now();
@@ -1562,7 +1817,9 @@
 
     LAB.lastResult = new ImageData(px, w, h);
     renderLab();
-    $("labTime").textContent = Math.round(performance.now() - t0) + " ms";
+    const cost = Math.round(performance.now() - t0);
+    $("labTime").textContent = cost + " ms";
+    pushPerf(cost);
   }
 
   function scheduleLab() {
@@ -1638,6 +1895,78 @@
     cv.addEventListener("pointercancel", stop);
   }
 
+  /* V4 贴纸手势：双指捏合缩放 + 旋转；桌面滚轮缩放、Shift + 滚轮旋转 */
+  function bindStickerGestures() {
+    const cv = $("labCanvas");
+    if (!cv) return;
+    const pts = new Map();
+    const G = { active: false, d0: 0, a0: 0, scale0: 1, rot0: 0, idx: -1 };
+
+    const two = () => {
+      const it = Array.from(pts.values());
+      return {
+        d: Math.hypot(it[0].x - it[1].x, it[0].y - it[1].y),
+        a: Math.atan2(it[1].y - it[0].y, it[1].x - it[0].x),
+        mx: (it[0].x + it[1].x) / 2,
+        my: (it[0].y + it[1].y) / 2
+      };
+    };
+
+    cv.addEventListener("pointerdown", e => {
+      if (e.pointerType === "mouse") return;        // 鼠标沿用单指拖动 + 滚轮
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (pts.size !== 2) return;
+      const t = two();
+      const p = clientToCanvas({ clientX: t.mx, clientY: t.my });
+      if (LAB.selectedSticker < 0) LAB.selectedSticker = hitSticker(p.x, p.y);
+      G.idx = LAB.selectedSticker;
+      if (G.idx < 0) return;
+      const s = LAB.stickers[G.idx];
+      if (!s) return;
+      G.active = true;
+      G.d0 = Math.max(10, t.d);
+      G.a0 = t.a;
+      G.scale0 = s.scale;
+      G.rot0 = s.rot || 0;
+      LAB.dragSticker = -1;
+      LAB.dragging = false;
+      try { cv.setPointerCapture(e.pointerId); } catch (_) {}
+      renderLab();
+    });
+
+    cv.addEventListener("pointermove", e => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (!G.active || pts.size < 2) return;
+      const s = LAB.stickers[G.idx];
+      if (!s) return;
+      const t = two();
+      s.scale = clamp(G.scale0 * (t.d / G.d0), 0.3, 4);
+      s.rot = G.rot0 + (t.a - G.a0);
+      renderLab();
+    });
+
+    const end = e => {
+      pts.delete(e.pointerId);
+      if (pts.size < 2) G.active = false;
+    };
+    cv.addEventListener("pointerup", end);
+    cv.addEventListener("pointercancel", end);
+
+    cv.addEventListener("wheel", e => {
+      if (LAB.selectedSticker < 0) return;
+      const s = LAB.stickers[LAB.selectedSticker];
+      if (!s) return;
+      e.preventDefault();
+      if (e.shiftKey) {
+        s.rot = (s.rot || 0) + (e.deltaY > 0 ? 0.09 : -0.09);
+      } else {
+        s.scale = clamp(s.scale * (e.deltaY > 0 ? 0.93 : 1.075), 0.3, 4);
+      }
+      renderLab();
+    }, { passive: false });
+  }
+
   /* 导出对比图 */
   function exportCompare() {
     if (!LAB.lastResult || !LAB.origCanvas) return;
@@ -1647,8 +1976,8 @@
     const cv = document.createElement("canvas");
     cv.width = cw; cv.height = ch;
     const x = cv.getContext("2d");
-    x.fillStyle = "#0b0d13"; x.fillRect(0, 0, cw, ch);
-    x.fillStyle = "#9096a8"; x.font = "13px ui-monospace, monospace";
+    x.fillStyle = "#faf8f4"; x.fillRect(0, 0, cw, ch);
+    x.fillStyle = "#57514a"; x.font = "13px ui-monospace, monospace";
     x.fillText("原图", pad, pad + 12);
     x.fillText("美颜后", pad + w + gap, pad + 12);
     x.drawImage(LAB.origCanvas, pad, pad + labelH, w, h);
@@ -1843,7 +2172,7 @@
         b.addEventListener("click", () => {
           const emoji = b.getAttribute("data-emoji");
           const scale = Number(b.getAttribute("data-scale")) || 1;
-          LAB.stickers.push({ emoji, scale, x: LAB.w / 2, y: LAB.h / 2 });
+          LAB.stickers.push({ emoji, scale, rot: 0, x: LAB.w / 2, y: LAB.h / 2 });
           LAB.selectedSticker = LAB.stickers.length - 1;
           renderLab();
         });
@@ -1866,21 +2195,31 @@
       const url = URL.createObjectURL(file);
       const img = new Image();
       img.onload = () => {
-        const scale = Math.min(1, 560 / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const tmp = document.createElement("canvas");
-        tmp.width = w; tmp.height = h;
-        tmp.getContext("2d").drawImage(img, 0, 0, w, h);
         URL.revokeObjectURL(url);
-        loadBaseFromCanvas(tmp, false);
+        LAB.sourceImg = img;
+        rebuildFromSource();
       };
-      img.onerror = () => URL.revokeObjectURL(url);
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+        $("labFace").textContent = "五官：图片读取失败，请换 JPG / PNG";
+      };
       img.src = url;
+    });
+
+    /* V4 清晰度档位：只作用于上传照片，切换时贴纸按比例保留 */
+    bindChips("qualityRow", "max", v => {
+      LAB.maxSide = Number(v) || 560;
+      if (LAB.sourceImg) {
+        rebuildFromSource();
+      } else {
+        $("labInfo").textContent = LAB.w + " × " + LAB.h + "（测试人像 · 上传照片后档位生效）";
+      }
     });
 
     $("labReset").addEventListener("click", () => {
       if (!portrait) portrait = makePortrait(520, 620);
+      LAB.sourceImg = null;
+      LAB.stickers = [];
       loadBaseFromCanvas(portrait, true);
     });
   }
@@ -2548,6 +2887,7 @@
     buildDivider();
     bindUI();
     bindDivider();
+    bindStickerGestures();
     bindNav();
     bindMotion();
     initTools();
